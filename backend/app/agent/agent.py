@@ -1,11 +1,12 @@
 """The scheduling agent: a Claude tool-use loop over the user's calendar.
 
 The loop is written out by hand (rather than using the SDK's beta tool runner) because
-every turn is persisted to Postgres as it happens and the caller needs to know which
-calendar-changing tools ran, so the UI can refresh.
+every turn is persisted to Postgres as it happens, the caller needs to know which
+calendar-changing tools ran, and the reply is streamed to the browser as it's written.
 """
 
 import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
@@ -86,6 +87,22 @@ class SchedulingAgent:
         self, history: list[dict[str, Any]], user_text: str, now: datetime
     ) -> AgentResult:
         """Run one user turn to completion. Returns the reply and the turns to persist."""
+        result: AgentResult | None = None
+        async for event in self.stream(history, user_text, now):
+            if event["type"] == "done":
+                result = event["result"]
+        assert result is not None
+        return result
+
+    async def stream(
+        self, history: list[dict[str, Any]], user_text: str, now: datetime
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Run one user turn, yielding events as they happen:
+
+        - {"type": "text", "text": ...}: a piece of Claude's reply, as it is written
+        - {"type": "tool", "name": ..., "ok": ...}: a tool finished
+        - {"type": "done", "result": AgentResult}: always last
+        """
         user_turn = {
             "role": "user",
             "content": [
@@ -96,8 +113,11 @@ class SchedulingAgent:
         new: list[dict[str, Any]] = [user_turn]
         calls: list[ToolCall] = []
 
+        def done(reply: str) -> dict[str, Any]:
+            return {"type": "done", "result": AgentResult(reply, new, calls)}
+
         for _ in range(self.max_steps):
-            response = await self.client.beta.messages.create(
+            async with self.client.beta.messages.stream(
                 model=self.model,
                 max_tokens=16000,
                 system=SYSTEM_PROMPT,
@@ -108,24 +128,28 @@ class SchedulingAgent:
                 fallbacks="default",
                 # Cache the stable prefix (tools + system + earlier turns) between calls.
                 cache_control={"type": "ephemeral"},
-            )
+            ) as stream:
+                async for event in stream:
+                    if event.type == "text":
+                        yield {"type": "text", "text": event.text}
+                response = await stream.get_final_message()
             content = [_to_dict(b) for b in response.content]
             new.append({"role": "assistant", "content": content})
 
             if response.stop_reason == "refusal":
-                return AgentResult(
+                yield done(
                     "Sorry, I can't help with that one. I can look up, book, move or "
-                    "cancel events on your calendar, and set reminders.",
-                    new,
-                    calls,
+                    "cancel events on your calendar, and set reminders."
                 )
+                return
             if response.stop_reason == "pause_turn":
                 continue
             if response.stop_reason != "tool_use":
                 reply = _text_of(content)
                 if response.stop_reason == "max_tokens" and not reply:
                     reply = "Sorry, that answer ran too long. Could you narrow the request?"
-                return AgentResult(reply, new, calls)
+                yield done(reply)
+                return
 
             results = []
             for block in content:
@@ -139,6 +163,7 @@ class SchedulingAgent:
                 log.info("tool %s ok=%s", name, ok)
                 proposed = ok and name in WRITE_TOOLS and self.tools.proposer is not None
                 calls.append(ToolCall(name, args, ok, proposed))
+                yield {"type": "tool", "name": name, "ok": ok}
                 result: dict[str, Any] = {
                     "type": "tool_result",
                     "tool_use_id": block["id"],
@@ -150,9 +175,7 @@ class SchedulingAgent:
             # All results for one assistant turn go back in a single user message.
             new.append({"role": "user", "content": results})
 
-        return AgentResult(
-            "Sorry, I got stuck working that out. Could you try rephrasing?", new, calls
-        )
+        yield done("Sorry, I got stuck working that out. Could you try rephrasing?")
 
 
 def make_client(api_key: str) -> anthropic.AsyncAnthropic:

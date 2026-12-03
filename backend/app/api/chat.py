@@ -1,8 +1,11 @@
+import json
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 import anthropic
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -106,15 +109,37 @@ def _describe(tool: str, preview: dict[str, Any]) -> str:
 # ---- Chat ------------------------------------------------------------------------------
 
 
-@router.post("/chat")
-async def chat(
+class ChatError(Exception):
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+def _claude_error(exc: anthropic.APIError) -> ChatError:
+    if isinstance(exc, anthropic.AuthenticationError):
+        return ChatError(503, "Claude API key is missing or invalid")
+    if isinstance(exc, anthropic.RateLimitError):
+        return ChatError(429, "Claude is rate limited; try again shortly")
+    if isinstance(exc, anthropic.APIStatusError):
+        return ChatError(502, f"Claude API error ({exc.status_code})")
+    return ChatError(502, "Could not reach the Claude API")
+
+
+async def _run_chat(
     body: ChatIn,
-    user: CurrentUser,
-    session: SessionDep,
-    calendar: CalendarDep,
-    settings: SettingsDep,
-    client: Annotated[Any, Depends(get_anthropic)],
-) -> ChatOut:
+    user: Any,
+    session: AsyncSession,
+    calendar: Any,
+    settings: Any,
+    client: Any,
+) -> AsyncIterator[dict[str, Any]]:
+    """One chat turn as a series of events (text, tool), ending with the ChatOut.
+
+    Shared by POST /chat (which waits for the end) and POST /chat/stream (which
+    forwards each event to the browser as it happens). Nothing is saved unless the
+    turn completes. Raises ChatError.
+    """
     if body.conversation_id is not None:
         conv = await _own_conversation(session, user.id, body.conversation_id)
     else:
@@ -163,16 +188,17 @@ async def chat(
         effort=settings.anthropic_effort,
         max_steps=settings.agent_max_steps,
     )
+    result = None
     try:
-        result = await agent.respond(history, body.message, datetime.now(UTC))
-    except anthropic.AuthenticationError as exc:
-        raise HTTPException(503, "Claude API key is missing or invalid") from exc
-    except anthropic.RateLimitError as exc:
-        raise HTTPException(429, "Claude is rate limited; try again shortly") from exc
-    except anthropic.APIStatusError as exc:
-        raise HTTPException(502, f"Claude API error ({exc.status_code})") from exc
-    except anthropic.APIConnectionError as exc:
-        raise HTTPException(502, "Could not reach the Claude API") from exc
+        async for event in agent.stream(history, body.message, datetime.now(UTC)):
+            if event["type"] == "done":
+                result = event["result"]
+            else:
+                yield event
+    except anthropic.APIError as exc:
+        await session.rollback()
+        raise _claude_error(exc) from exc
+    assert result is not None
 
     seq = len(conv.messages)
     for i, turn in enumerate(result.new_messages):
@@ -184,12 +210,72 @@ async def chat(
     conv.updated_at = datetime.now(UTC)
     await session.commit()
 
-    return ChatOut(
+    out = ChatOut(
         conversation_id=conv.id,
         reply=result.reply,
         tool_calls=[ToolCallOut(name=c.name, ok=c.ok) for c in result.tool_calls],
         actions=[to_action_out(a) for a in proposed if a.status == "pending"],
         calendar_changed=result.calendar_changed,
+    )
+    yield {"type": "done", "result": out}
+
+
+ClaudeDep = Annotated[Any, Depends(get_anthropic)]
+
+
+@router.post("/chat")
+async def chat(
+    body: ChatIn,
+    user: CurrentUser,
+    session: SessionDep,
+    calendar: CalendarDep,
+    settings: SettingsDep,
+    client: ClaudeDep,
+) -> ChatOut:
+    try:
+        async for event in _run_chat(body, user, session, calendar, settings, client):
+            if event["type"] == "done":
+                return event["result"]
+    except ChatError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    raise HTTPException(500, "The assistant stopped without a reply")
+
+
+def _sse(event: str, data: Any) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+@router.post("/chat/stream")
+async def chat_stream(
+    body: ChatIn,
+    user: CurrentUser,
+    session: SessionDep,
+    calendar: CalendarDep,
+    settings: SettingsDep,
+    client: ClaudeDep,
+) -> StreamingResponse:
+    """Same as POST /chat, as server-sent events: `text` (a piece of the reply),
+    `tool` (a tool finished), then `done` (the full ChatOut) or `error` ({detail})."""
+    if body.conversation_id is not None:
+        # Fail fast with a normal 404 before the stream starts.
+        await _own_conversation(session, user.id, body.conversation_id)
+
+    async def events() -> AsyncIterator[str]:
+        try:
+            async for event in _run_chat(body, user, session, calendar, settings, client):
+                if event["type"] == "done":
+                    yield _sse("done", event["result"].model_dump(mode="json"))
+                else:
+                    yield _sse(event["type"], {k: v for k, v in event.items() if k != "type"})
+        except ChatError as exc:
+            yield _sse("error", {"detail": exc.detail, "status": exc.status_code})
+        except ToolError as exc:  # not expected: the agent turns these into tool results
+            yield _sse("error", {"detail": str(exc), "status": 500})
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
