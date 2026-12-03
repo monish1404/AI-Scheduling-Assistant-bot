@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { checkHealth, type HealthStatus } from './api/client'
+import { checkHealth, getMe, loginUrl, logout, type HealthStatus, type User } from './api/client'
+import CalendarPanel from './components/CalendarPanel'
 
 function StatusDot({ label, status }: { label: string; status: HealthStatus }) {
   return (
@@ -14,10 +15,19 @@ export default function App() {
     api: 'checking',
     db: 'checking',
   })
+  // undefined = still loading, null = signed out
+  const [user, setUser] = useState<User | null | undefined>(undefined)
+  const authError = new URLSearchParams(window.location.search).get('auth_error')
 
   useEffect(() => {
     checkHealth().then(setHealth)
+    getMe().then(setUser, () => setUser(null))
   }, [])
+
+  async function signOut() {
+    await logout()
+    setUser(null)
+  }
 
   return (
     <div className="layout">
@@ -26,25 +36,49 @@ export default function App() {
         <div className="statuses">
           <StatusDot label="API" status={health.api} />
           <StatusDot label="Database" status={health.db} />
+          {user && (
+            <span className="account">
+              {user.picture_url && <img src={user.picture_url} alt="" referrerPolicy="no-referrer" />}
+              {user.name ?? user.email}
+              <button className="link" onClick={signOut}>
+                Sign out
+              </button>
+            </span>
+          )}
         </div>
       </header>
-      <main className="panes">
-        <section className="pane chat" aria-label="Chat">
-          <h2>Assistant</h2>
-          <p className="muted">
-            Ask in plain English, e.g. “Book 30 minutes with Priya next Tuesday afternoon.”
-            The chat agent arrives in milestone 3.
-          </p>
-          <form className="composer" onSubmit={(e) => e.preventDefault()}>
-            <input placeholder="Type a request…" disabled />
-            <button disabled>Send</button>
-          </form>
-        </section>
-        <aside className="pane calendar" aria-label="Calendar">
-          <h2>Your calendar</h2>
-          <p className="muted">Google Calendar connects in milestone 2.</p>
-        </aside>
-      </main>
+
+      {user === null ? (
+        <main className="signin">
+          <div className="pane">
+            <h2>Plan your week by just asking</h2>
+            <p className="muted">
+              Sign in with Google so SmartSchedule can read your calendar and add events for you.
+            </p>
+            {authError && <p className="error">Google sign-in was cancelled ({authError}).</p>}
+            <a className="button" href={loginUrl}>
+              Sign in with Google
+            </a>
+          </div>
+        </main>
+      ) : (
+        <main className="panes">
+          <section className="pane chat" aria-label="Chat">
+            <h2>Assistant</h2>
+            <p className="muted">
+              Ask in plain English, e.g. “Book 30 minutes with Priya next Tuesday afternoon.” The
+              chat agent arrives in milestone 3.
+            </p>
+            <form className="composer" onSubmit={(e) => e.preventDefault()}>
+              <input placeholder="Type a request…" disabled />
+              <button disabled>Send</button>
+            </form>
+          </section>
+          <aside className="pane calendar" aria-label="Calendar">
+            {user ? <CalendarPanel user={user} /> : <p className="muted">Loading…</p>}
+          </aside>
+        </main>
+      )}
     </div>
   )
 }
