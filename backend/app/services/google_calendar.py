@@ -1,0 +1,155 @@
+"""Thin async client for the Google Calendar v3 REST API."""
+
+from datetime import UTC, datetime, timedelta
+
+import httpx
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import Settings
+from app.models import User
+from app.security import TokenCipher
+from app.services import google_oauth
+
+API = "https://www.googleapis.com/calendar/v3"
+# Refresh a little early so a token never expires mid-request.
+REFRESH_MARGIN = timedelta(seconds=60)
+
+
+class CalendarError(Exception):
+    def __init__(self, message: str, status_code: int = 502) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class EventTime(BaseModel):
+    date_time: datetime | None = None
+    date: str | None = None  # all-day events use a date, not a datetime
+    time_zone: str | None = None
+
+
+class CalendarEvent(BaseModel):
+    id: str
+    summary: str
+    description: str | None = None
+    location: str | None = None
+    start: EventTime
+    end: EventTime
+    attendees: list[str] = []
+    html_link: str | None = None
+    all_day: bool = False
+
+
+class NewEvent(BaseModel):
+    summary: str
+    start: datetime
+    end: datetime
+    description: str | None = None
+    location: str | None = None
+    attendees: list[str] = []
+    time_zone: str | None = None
+
+
+def _parse_time(raw: dict) -> EventTime:
+    return EventTime(
+        date_time=datetime.fromisoformat(raw["dateTime"]) if "dateTime" in raw else None,
+        date=raw.get("date"),
+        time_zone=raw.get("timeZone"),
+    )
+
+
+def parse_event(raw: dict) -> CalendarEvent:
+    start = _parse_time(raw.get("start", {}))
+    return CalendarEvent(
+        id=raw["id"],
+        summary=raw.get("summary", "(no title)"),
+        description=raw.get("description"),
+        location=raw.get("location"),
+        start=start,
+        end=_parse_time(raw.get("end", {})),
+        attendees=[a["email"] for a in raw.get("attendees", []) if "email" in a],
+        html_link=raw.get("htmlLink"),
+        all_day=start.date is not None,
+    )
+
+
+class GoogleCalendarClient:
+    def __init__(
+        self,
+        http: httpx.AsyncClient,
+        settings: Settings,
+        cipher: TokenCipher,
+        session: AsyncSession,
+        user: User,
+    ) -> None:
+        self.http = http
+        self.settings = settings
+        self.cipher = cipher
+        self.session = session
+        self.user = user
+
+    async def _access_token(self) -> str:
+        token = self.user.token
+        if token is None:
+            raise CalendarError("Google Calendar is not connected", status_code=409)
+        if token.expires_at_utc() - REFRESH_MARGIN > datetime.now(UTC):
+            return self.cipher.decrypt(token.access_token_enc)
+        if not token.refresh_token_enc:
+            raise CalendarError("Google session expired; sign in again", status_code=401)
+        try:
+            fresh = await google_oauth.refresh(
+                self.http, self.settings, self.cipher.decrypt(token.refresh_token_enc)
+            )
+        except google_oauth.OAuthError as exc:
+            raise CalendarError("Google session expired; sign in again", status_code=401) from exc
+        token.access_token_enc = self.cipher.encrypt(fresh.access_token)
+        if fresh.refresh_token:
+            token.refresh_token_enc = self.cipher.encrypt(fresh.refresh_token)
+        token.expires_at = fresh.expires_at
+        await self.session.commit()
+        return fresh.access_token
+
+    async def _request(self, method: str, path: str, **kwargs) -> dict:
+        headers = {"Authorization": f"Bearer {await self._access_token()}"}
+        resp = await self.http.request(method, f"{API}{path}", headers=headers, **kwargs)
+        if resp.status_code == 401:
+            raise CalendarError("Google rejected the access token; sign in again", 401)
+        if resp.status_code >= 400:
+            raise CalendarError(f"Google Calendar error ({resp.status_code})")
+        return resp.json() if resp.content else {}
+
+    async def list_events(
+        self, time_min: datetime, time_max: datetime, max_results: int = 50
+    ) -> list[CalendarEvent]:
+        data = await self._request(
+            "GET",
+            "/calendars/primary/events",
+            params={
+                "timeMin": time_min.isoformat(),
+                "timeMax": time_max.isoformat(),
+                "singleEvents": "true",
+                "orderBy": "startTime",
+                "maxResults": max_results,
+            },
+        )
+        return [parse_event(item) for item in data.get("items", [])]
+
+    async def create_event(self, event: NewEvent) -> CalendarEvent:
+        tz = event.time_zone or self.user.timezone
+        body = {
+            "summary": event.summary,
+            "description": event.description,
+            "location": event.location,
+            "start": {"dateTime": event.start.isoformat(), "timeZone": tz},
+            "end": {"dateTime": event.end.isoformat(), "timeZone": tz},
+            "attendees": [{"email": e} for e in event.attendees],
+        }
+        body = {k: v for k, v in body.items() if v not in (None, [])}
+        data = await self._request(
+            "POST", "/calendars/primary/events", json=body, params={"sendUpdates": "all"}
+        )
+        return parse_event(data)
+
+    async def get_timezone(self) -> str | None:
+        data = await self._request("GET", "/users/me/settings/timezone")
+        return data.get("value")
