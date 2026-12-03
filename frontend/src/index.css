@@ -1,0 +1,38 @@
+:root {
+  --bg: #f7f7f8;
+  --panel: #ffffff;
+  --text: #1c1c1f;
+  --muted: #6b6b76;
+  --border: #e3e3e8;
+  --ok: #1f9d55;
+  --down: #d64545;
+  --checking: #b7791f;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121214; --panel: #1b1b1f; --text: #ececf1; --muted: #9a9aa6; --border: #2c2c33; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.layout { min-height: 100vh; display: flex; flex-direction: column; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 12px 24px; border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
+.topbar h1 { font-size: 1.15rem; margin: 0; }
+.statuses { display: flex; gap: 16px; font-size: 0.85rem; color: var(--muted); }
+.status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+.status-ok .dot { background: var(--ok); }
+.status-down .dot { background: var(--down); }
+.status-checking .dot { background: var(--checking); }
+.panes { flex: 1; display: grid; grid-template-columns: 2fr 1fr; gap: 16px; padding: 16px 24px; }
+@media (max-width: 800px) { .panes { grid-template-columns: 1fr; padding: 16px; } }
+.pane { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+  display: flex; flex-direction: column; }
+.pane h2 { font-size: 1rem; margin: 0 0 8px; }
+.muted { color: var(--muted); }
+.chat .composer { margin-top: auto; display: flex; gap: 8px; }
+.composer input { flex: 1; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+  background: transparent; color: inherit; }
+.composer button { padding: 10px 16px; border-radius: 8px; border: 0; background: #4f46e5; color: #fff; }
+.composer :disabled { opacity: 0.6; }
