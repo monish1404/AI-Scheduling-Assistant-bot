@@ -35,6 +35,7 @@ class ToolCall:
     name: str
     input: dict[str, Any]
     ok: bool
+    proposed: bool = False  # a write that now waits for the user's confirmation
 
 
 @dataclass
@@ -45,7 +46,7 @@ class AgentResult:
 
     @property
     def calendar_changed(self) -> bool:
-        return any(c.ok and c.name in WRITE_TOOLS for c in self.tool_calls)
+        return any(c.ok and c.name in WRITE_TOOLS and not c.proposed for c in self.tool_calls)
 
 
 def context_line(now: datetime, tz: str) -> str:
@@ -126,12 +127,14 @@ class SchedulingAgent:
             for block in content:
                 if block.get("type") != "tool_use":
                     continue
+                name, args = block["name"], block.get("input") or {}
                 try:
-                    output, ok = await self.tools.run(block["name"], block.get("input") or {}), True
+                    output, ok = await self.tools.run(name, args, block["id"]), True
                 except ToolError as exc:
                     output, ok = f"Error: {exc}", False
-                log.info("tool %s ok=%s", block["name"], ok)
-                calls.append(ToolCall(block["name"], block.get("input") or {}, ok))
+                log.info("tool %s ok=%s", name, ok)
+                proposed = ok and name in WRITE_TOOLS and self.tools.proposer is not None
+                calls.append(ToolCall(name, args, ok, proposed))
                 result: dict[str, Any] = {
                     "type": "tool_result",
                     "tool_use_id": block["id"],
