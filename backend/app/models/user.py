@@ -1,9 +1,13 @@
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+
+if TYPE_CHECKING:
+    from app.models.preferences import Preferences
 
 
 class User(Base):
@@ -19,6 +23,9 @@ class User(Base):
 
     token: Mapped["OAuthToken | None"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan", lazy="selectin"
+    )
+    preferences: Mapped["Preferences | None"] = relationship(
+        uselist=False, cascade="all, delete-orphan", lazy="selectin"
     )
 
 

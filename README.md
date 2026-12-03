@@ -20,9 +20,9 @@ Inspired by Siraj Raval's [AI for Scheduling](https://www.youtube.com/watch?v=nv
 React chat UI ──HTTPS──▶ FastAPI
                           ├─ Chat agent (Claude tool-use loop, conversation state) ──▶ Claude API
                           ├─ Scheduling service (free/busy, ranking, conflicts)  ──▶ Google Calendar API
-                          └─ Reminder worker (APScheduler)
+                          └─ Reminder sync (background task, every 60 s) ──▶ Google Calendar API
                           ▼
-                       PostgreSQL (users, tokens, conversations, messages, reminders)
+                       PostgreSQL (users, tokens, preferences, conversations, messages, actions, reminders)
 ```
 
 ## Roadmap
@@ -31,7 +31,7 @@ React chat UI ──HTTPS──▶ FastAPI
 - [x] **2. Google sign-in + Calendar**: OAuth, encrypted token storage, list/create events
 - [x] **3. Chat agent**: Claude tool-use loop, calendar tools, saved conversations
 - [x] **4. Slot filling + confirm**: follow-up questions, draft events, confirm cards, time zones
-- [ ] **5. Smart scheduling + reminders**: multi-attendee free/busy, ranked slots, reminders
+- [x] **5. Smart scheduling + reminders**: times that suit several people, working hours and buffers, reminders
 - [ ] **6. Polish**: streaming, evals, tests, deploy
 
 ## Google Cloud setup (one time, about 10 minutes)
@@ -71,11 +71,17 @@ For running the backend directly on your machine (not in Docker), `ant auth logi
 
 `backend/app/agent/` holds the AI part:
 
-- **`tools.py`**: five calendar tools Claude can call (`list_events`, `find_free_slots`, `create_event`, `update_event`, `delete_event`), each with a JSON schema for Claude and a Pydantic model that validates the input before anything touches the calendar. Bad input goes back to Claude as an `is_error` tool result so it can correct itself.
+- **`tools.py`**: the tools Claude can call. Five work on the calendar (`list_events`, `find_free_slots`, `create_event`, `update_event`, `delete_event`) and four on the app's own data (`update_preferences`, `set_reminder`, `list_reminders`, `cancel_reminder`). Each has with a JSON schema for Claude and a Pydantic model that validates the input before anything touches the calendar. Bad input goes back to Claude as an `is_error` tool result so it can correct itself.
 - **`agent.py`**: the tool-use loop. Each user turn is sent with the conversation history; while Claude answers with `tool_use`, the tools run and their results go back in one message; the loop ends on a normal reply (or after 8 steps). Every turn is stored in Postgres exactly as sent and received and replayed unchanged next time, which keeps prompt caching effective.
-- **`prompts.py`**: the system prompt. It tells Claude to resolve relative dates and vague times ("Tuesday afternoon") against a context line sent with each message (current time and the user's time zone), fill in defaults (30 minutes, a title from the request), and ask one question at a time only for what's really missing.
+- **`prompts.py`**: the system prompt. It tells Claude to resolve relative dates and vague times ("Tuesday afternoon") against a context line sent with each message (current time, the user's time zone and their scheduling preferences), fill in defaults (their default meeting length, a title from the request), and ask one question at a time only for what's really missing.
 
 **Claude never writes to the calendar on its own.** `create_event`, `update_event` and `delete_event` only *propose*: the input is validated, a preview is built (including conflicts with existing events, and keeping an event's length when it's moved), and the proposal is stored as a `pending_action`. The chat shows it as a card; the change runs only when the user presses Confirm (`POST /api/actions/{id}/confirm`). A newer draft replaces an unanswered one, and a note like `[Action 3 confirmed by the user: ...]` is appended to the conversation so Claude knows what happened.
+
+## Smart scheduling and reminders
+
+- **Preferences.** Each user has working hours, working days, a default meeting length, a buffer to keep free around meetings, and how early to be reminded of events. They can set these under *Preferences* in the header or just tell the assistant ("no meetings before 10"). `find_free_slots` only suggests times inside working hours on working days, with the buffer kept free.
+- **Times that suit several people.** Pass attendees to `find_free_slots` and it asks Google's free/busy API for everyone's calendar at once; a slot must be free for all of them. Google only shares another person's free/busy when their calendar is visible to you (usually the same Google Workspace, or a calendar they shared). Anyone it can't see is listed so the assistant can say so. Confirmation cards also show each guest as free, busy, or "calendar not shared" at the proposed time.
+- **Reminders.** A background task (`app/services/reminders.py`, started with the app) checks each user's calendar every `REMINDER_SYNC_SECONDS` and keeps one reminder ready for every event starting soon, moving or removing it if the event changes. "Remind me to ..." in chat adds a one-off reminder. The web app checks for due reminders every 30 seconds and shows them as pop-ups, plus desktop notifications if you allow them. If you run several API workers, set `REMINDER_SYNC_SECONDS=0` on all but one.
 
 Requests use adaptive thinking at `medium` effort (`ANTHROPIC_EFFORT`) and the API's server-side refusal fallback.
 
@@ -127,6 +133,9 @@ npm run dev
 | DELETE | `/api/conversations/{id}` | Deletes a conversation |
 | POST | `/api/actions/{id}/confirm` | Carries out a proposed change |
 | POST | `/api/actions/{id}/cancel` | Discards a proposed change |
+| GET, PUT | `/api/preferences` | Your scheduling preferences |
+| GET | `/api/reminders` | Reminders not yet dismissed; `due` ones should show now |
+| POST | `/api/reminders/{id}/dismiss` | Dismisses a reminder |
 
 Google tokens are encrypted at rest with Fernet, refreshed automatically before they expire, and never sent to the browser. The browser only holds a signed session cookie.
 
@@ -143,9 +152,10 @@ cd frontend && npm run lint && npm run build
 backend/
   app/
     agent/      # Claude tool-use loop, tools, system prompt
-    api/        # FastAPI routers (health, auth, calendar, chat)
-    models/     # SQLAlchemy models (users, oauth_tokens, conversations, messages, pending_actions)
-    services/   # Google OAuth + Calendar clients, free-slot finder
+    api/        # FastAPI routers (health, auth, calendar, chat, preferences, reminders)
+    models/     # SQLAlchemy models (users, tokens, preferences, conversations, messages,
+                #   pending_actions, reminders)
+    services/   # Google OAuth + Calendar clients, free-slot finder, preferences, reminders
     config.py   # settings from env
     db.py       # async engine, session, Base
     deps.py     # FastAPI dependencies (current user, calendar client)
@@ -156,7 +166,7 @@ backend/
 frontend/
   src/
     api/        # API client
-    components/ # ChatPanel, ActionCard, CalendarPanel, QuickAdd
+    components/ # ChatPanel, ActionCard, CalendarPanel, QuickAdd, SettingsDialog, Reminders
     App.tsx
 docker-compose.yml
 ```
