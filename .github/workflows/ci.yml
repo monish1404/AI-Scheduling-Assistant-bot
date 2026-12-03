@@ -44,3 +44,33 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: smartschedule
+          POSTGRES_PASSWORD: smartschedule
+          POSTGRES_DB: smartschedule
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U smartschedule" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Production image builds
+        run: docker build -t smartschedule .
+      - name: Image migrates the database and serves the app and API
+        run: |
+          docker run -d --name app --network host \
+            -e DATABASE_URL=postgres://smartschedule:smartschedule@localhost:5432/smartschedule \
+            -e SESSION_SECRET=ci-smoke-secret \
+            -e TOKEN_ENCRYPTION_KEY=$(python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())") \
+            smartschedule
+          for i in $(seq 1 40); do curl -sf localhost:8000/api/health/db && break; sleep 1; done
+          curl -sf localhost:8000/api/health/db
+          curl -sf localhost:8000/ | grep -q '<div id="root">'
+          curl -sf localhost:8000/settings | grep -q '<div id="root">'
+      - if: failure()
+        run: docker logs app

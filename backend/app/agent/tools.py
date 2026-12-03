@@ -320,6 +320,7 @@ class CalendarTools:
         prefs: PreferencesData | None = None,
         store: AssistantStore | None = None,
         own_email: str | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.calendar = calendar
         self.tz = tz
@@ -329,6 +330,7 @@ class CalendarTools:
         self.prefs = prefs or PreferencesData()
         self.store = store
         self.own_email = (own_email or "").lower()
+        self.clock = clock  # evals pin "now" to a fixed date
 
     async def run(self, name: str, raw_input: dict[str, Any], tool_use_id: str = "") -> str:
         """Run one tool; return its JSON result. Raises ToolError for model-visible errors."""
@@ -566,7 +568,7 @@ class CalendarTools:
     async def _set_reminder(self, raw: dict) -> dict:
         args = SetReminderInput.model_validate(raw)
         at = _local(args.remind_at, self.tz)
-        if at <= datetime.now(UTC):
+        if at <= self.clock():
             raise ToolError("That time has already passed")
         assert self.store is not None
         reminder_id = await self.store.add_reminder(args.text, at)

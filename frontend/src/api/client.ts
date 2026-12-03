@@ -168,6 +168,61 @@ export const sendChat = (message: string, conversationId: number | null) =>
     body: JSON.stringify({ message, conversation_id: conversationId }),
   })
 
+export interface StreamHandlers {
+  onText: (text: string) => void
+  onTool: (tool: ToolCall) => void
+}
+
+/** POST /api/chat/stream: calls the handlers as the reply is written, resolves with the
+ *  full response at the end. */
+export async function sendChatStream(
+  message: string,
+  conversationId: number | null,
+  handlers: StreamHandlers,
+): Promise<ChatResponse> {
+  const res = await fetch('/api/chat/stream', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ message, conversation_id: conversationId }),
+  })
+  if (!res.ok || !res.body) {
+    let detail = `${res.status}`
+    try {
+      const body = await res.json()
+      if (typeof body.detail === 'string') detail = body.detail
+    } catch {
+      /* body was not JSON */
+    }
+    throw new ApiError(res.status, detail)
+  }
+
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += value
+    let cut: number
+    while ((cut = buffer.indexOf('\n\n')) >= 0) {
+      const chunk = buffer.slice(0, cut)
+      buffer = buffer.slice(cut + 2)
+      let event = 'message'
+      let data = ''
+      for (const line of chunk.split('\n')) {
+        if (line.startsWith('event: ')) event = line.slice(7)
+        else if (line.startsWith('data: ')) data += line.slice(6)
+      }
+      const payload = data ? JSON.parse(data) : {}
+      if (event === 'text') handlers.onText(payload.text)
+      else if (event === 'tool') handlers.onTool(payload)
+      else if (event === 'done') return payload as ChatResponse
+      else if (event === 'error') throw new ApiError(payload.status ?? 500, payload.detail)
+    }
+  }
+  throw new ApiError(0, 'The connection closed before the reply finished')
+}
+
 export const listConversations = () => request<Conversation[]>('/api/conversations')
 
 export const getConversationMessages = (id: number) =>

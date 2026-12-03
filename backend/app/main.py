@@ -2,9 +2,12 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api import auth, calendar, chat, health, preferences, reminders
@@ -34,7 +37,7 @@ def create_app() -> FastAPI:
     if settings.environment != "development" and settings.session_secret == "dev-only-change-me":
         raise RuntimeError("Set SESSION_SECRET outside development")
 
-    app = FastAPI(title=settings.app_name, version="0.5.0", lifespan=lifespan)
+    app = FastAPI(title=settings.app_name, version="1.0.0", lifespan=lifespan)
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.session_secret,
@@ -52,7 +55,28 @@ def create_app() -> FastAPI:
     )
     for module in (health, auth, calendar, chat, preferences, reminders):
         app.include_router(module.router, prefix="/api")
+    if settings.static_dir:
+        serve_frontend(app, Path(settings.static_dir))
     return app
+
+
+def serve_frontend(app: FastAPI, root: Path) -> None:
+    """Serve the built React app, sending unknown paths to index.html (client routing)."""
+    root = root.resolve()
+    index = root / "index.html"
+    if not index.is_file():
+        raise RuntimeError(f"STATIC_DIR {root} has no index.html; build the frontend first")
+    if (root / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=root / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def frontend(path: str) -> FileResponse:
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, "Not found")
+        file = (root / path).resolve()
+        if path and file.is_file() and file.is_relative_to(root):
+            return FileResponse(file)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 app = create_app()

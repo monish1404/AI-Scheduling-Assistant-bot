@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   getConversationMessages,
   listConversations,
-  sendChat,
+  sendChatStream,
   type Action,
   type ActionResult,
   type Conversation,
@@ -49,6 +49,8 @@ export default function ChatPanel({
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
+  // The reply as it streams in, before the turn is finished.
+  const [live, setLive] = useState<{ text: string; tools: ToolCall[] } | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export default function ChatPanel({
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [messages, busy])
+  }, [messages, busy, live])
 
   async function openConversation(id: number | null) {
     setConversationId(id)
@@ -77,8 +79,13 @@ export default function ChatPanel({
     setDraft('')
     setBusy(true)
     setMessages((m) => [...m, { role: 'user', text: message }])
+    setLive({ text: '', tools: [] })
     try {
-      const res = await sendChat(message, conversationId)
+      const res = await sendChatStream(message, conversationId, {
+        onText: (t) => setLive((l) => (l ? { ...l, text: l.text + t } : l)),
+        // Text written before a tool call was thinking aloud; the final reply follows it.
+        onTool: (tool) => setLive((l) => (l ? { text: '', tools: [...l.tools, tool] } : l)),
+      })
       setMessages((m) => [
         // The server supersedes unanswered drafts when a new one arrives; mirror that.
         ...(res.actions.length > 0
@@ -99,6 +106,7 @@ export default function ChatPanel({
     } catch (e) {
       setMessages((m) => [...m, { role: 'error', text: `Something went wrong: ${(e as Error).message}` }])
     } finally {
+      setLive(null)
       setBusy(false)
     }
   }
@@ -171,7 +179,23 @@ export default function ChatPanel({
           </div>
           ),
         )}
-        {busy && <div className="bubble assistant typing">Thinking…</div>}
+        {busy && live && (live.text || live.tools.length > 0) ? (
+          <div className="bubble assistant streaming">
+            {live.tools.length > 0 && (
+              <div className="tools">
+                {live.tools.map((t, j) => (
+                  <span key={j} className={`tool ${t.ok ? '' : 'failed'}`}>
+                    {TOOL_LABELS[t.name] ?? t.name}
+                    {t.ok ? '' : ' (failed)'}
+                  </span>
+                ))}
+              </div>
+            )}
+            {live.text ? <p>{live.text}</p> : <p className="muted">Working…</p>}
+          </div>
+        ) : (
+          busy && <div className="bubble assistant typing">Thinking…</div>
+        )}
         <div ref={bottom} />
       </div>
 

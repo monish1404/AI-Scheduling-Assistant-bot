@@ -1,0 +1,30 @@
+# Run the production image on any server with Docker:
+#   cp backend/.env.example .env   # fill in the values, set PUBLIC_URL to your https URL
+#   docker compose -f docker-compose.prod.yml up -d --build
+# Put a TLS proxy (Caddy, nginx, a load balancer) in front of port 8000.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: smartschedule
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: smartschedule
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartschedule"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://smartschedule:${POSTGRES_PASSWORD:-change-me}@db:5432/smartschedule
+    ports: ["8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,0 +1,34 @@
+name: Evals
+
+# Scores the agent against backend/evals with the real Claude API. Run it by hand from
+# the Actions tab after changing the prompt or tools. Needs an ANTHROPIC_API_KEY
+# repository secret, and costs a little API usage per run.
+on:
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: "Only cases whose name or tag contains this (blank = all)"
+        required: false
+      repeat:
+        description: "Runs per case"
+        default: "1"
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - name: Run evals
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FILTER: ${{ inputs.filter }}
+          REPEAT: ${{ inputs.repeat }}
+        run: uv run python -m evals.run ${FILTER:+-k "$FILTER"} --repeat "$REPEAT" --json evals-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evals-results
+          path: backend/evals-results.json

@@ -2,6 +2,8 @@
 
 An AI scheduling assistant you talk to in plain English. Ask it to book, move or cancel meetings and set reminders; it understands the request, asks for anything missing, checks your Google Calendar for conflicts, and confirms before it changes anything.
 
+![Chat with a confirmation card showing each guest's availability](docs/demo-chat.png)
+
 Inspired by Siraj Raval's [AI for Scheduling](https://www.youtube.com/watch?v=nvLJq4GnCg4) (a 2017 Slack bot built on API.AI). This version replaces hand-built intents with Claude tool calling and runs as a full-stack web app.
 
 ## Stack
@@ -32,7 +34,7 @@ React chat UI ──HTTPS──▶ FastAPI
 - [x] **3. Chat agent**: Claude tool-use loop, calendar tools, saved conversations
 - [x] **4. Slot filling + confirm**: follow-up questions, draft events, confirm cards, time zones
 - [x] **5. Smart scheduling + reminders**: times that suit several people, working hours and buffers, reminders
-- [ ] **6. Polish**: streaming, evals, tests, deploy
+- [x] **6. Polish**: streamed replies, an eval set, a production Docker image and deploy guide
 
 ## Google Cloud setup (one time, about 10 minutes)
 
@@ -83,7 +85,7 @@ For running the backend directly on your machine (not in Docker), `ant auth logi
 - **Times that suit several people.** Pass attendees to `find_free_slots` and it asks Google's free/busy API for everyone's calendar at once; a slot must be free for all of them. Google only shares another person's free/busy when their calendar is visible to you (usually the same Google Workspace, or a calendar they shared). Anyone it can't see is listed so the assistant can say so. Confirmation cards also show each guest as free, busy, or "calendar not shared" at the proposed time.
 - **Reminders.** A background task (`app/services/reminders.py`, started with the app) checks each user's calendar every `REMINDER_SYNC_SECONDS` and keeps one reminder ready for every event starting soon, moving or removing it if the event changes. "Remind me to ..." in chat adds a one-off reminder. The web app checks for due reminders every 30 seconds and shows them as pop-ups, plus desktop notifications if you allow them. If you run several API workers, set `REMINDER_SYNC_SECONDS=0` on all but one.
 
-Requests use adaptive thinking at `medium` effort (`ANTHROPIC_EFFORT`) and the API's server-side refusal fallback.
+Replies stream to the browser as Claude writes them (`POST /api/chat/stream`, server-sent events). Requests use adaptive thinking at `medium` effort (`ANTHROPIC_EFFORT`) and the API's server-side refusal fallback.
 
 ## Run it locally
 
@@ -128,6 +130,7 @@ npm run dev
 | GET | `/api/calendar/events?start=&end=` | Events from your primary calendar (default: next 7 days) |
 | POST | `/api/calendar/events` | Creates an event (times are in your calendar's time zone) |
 | POST | `/api/chat` | Sends a message to the assistant; starts or continues a conversation |
+| POST | `/api/chat/stream` | Same, as server-sent events: `text` pieces, `tool` steps, then `done` (or `error`) |
 | GET | `/api/conversations` | Your recent conversations |
 | GET | `/api/conversations/{id}/messages` | A conversation as displayed in the chat |
 | DELETE | `/api/conversations/{id}` | Deletes a conversation |
@@ -146,6 +149,40 @@ cd backend && uv run pytest        # unit tests; Google is mocked with respx, Cl
 cd frontend && npm run lint && npm run build
 ```
 
+## Evals
+
+Unit tests use a scripted Claude, so they check the plumbing, not the judgement. The eval set in `backend/evals/` checks the judgement: 16 realistic requests (booking, follow-up questions, moving and cancelling, ambiguous requests, group availability, preferences, reminders, staying on topic), each run against the **real** Claude API with a fake in-memory calendar and a fixed date. Each case checks what the agent *did*: which tools it called, what it proposed, what it saved.
+
+```bash
+cd backend
+ANTHROPIC_API_KEY=... uv run python -m evals.run                  # all cases
+uv run python -m evals.run -k cancel --repeat 3                    # by name or tag, repeated
+uv run python -m evals.run --model claude-sonnet-5-5 --json out.json
+```
+
+It prints PASS/FAIL per case with the reasons and exits non-zero below a 90% pass rate. Run it after any change to the prompt or tools. On GitHub, the **Evals** workflow runs it on demand (Actions tab, Run workflow) once you add an `ANTHROPIC_API_KEY` repository secret.
+
+## Deploy
+
+The root `Dockerfile` builds one production image: the React app is compiled and served by FastAPI, so the app, the API, the session cookie and the Google sign-in redirect all live on one origin. On start it applies migrations, then runs uvicorn on `$PORT` (default 8000). CI builds it and smoke-tests it against Postgres on every push.
+
+**Before any deploy**, in Google Cloud Console add your production redirect URI to the OAuth client: `https://YOUR-DOMAIN/api/auth/google/callback`. While the OAuth consent screen is in *Testing*, only the test users you list there can sign in.
+
+Settings to provide (see `backend/.env.example`): `DATABASE_URL`, `PUBLIC_URL` (your https URL, no trailing slash), `SESSION_SECRET` (long random string), `TOKEN_ENCRYPTION_KEY` (Fernet key), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ANTHROPIC_API_KEY`. `postgres://` URLs from hosting providers are accepted as is.
+
+### Render (one click)
+
+`render.yaml` is a Render Blueprint: in Render choose **New > Blueprint**, pick this repo, and paste the secrets it asks for. It creates the web service and a Postgres database. On the free plan the service sleeps when idle (so reminders only sync while it's awake) and the free database expires after a while; use paid plans for real use.
+
+### Any server with Docker
+
+```bash
+cp backend/.env.example .env      # fill it in; PUBLIC_URL is your https URL
+POSTGRES_PASSWORD=something-long docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Put a TLS proxy (Caddy, nginx or a cloud load balancer) in front of port 8000. Run a single app container, or set `REMINDER_SYNC_SECONDS=0` on all but one, so reminders aren't prepared twice.
+
 ## Project layout
 
 ```
@@ -162,11 +199,15 @@ backend/
     security.py # token encryption
     main.py     # app factory
   alembic/      # migrations
+  evals/        # eval set run against the real Claude API
   tests/
 frontend/
   src/
     api/        # API client
     components/ # ChatPanel, ActionCard, CalendarPanel, QuickAdd, SettingsDialog, Reminders
     App.tsx
-docker-compose.yml
+docker-compose.yml       # local development (db, backend, Vite)
+docker-compose.prod.yml  # production image + Postgres on one server
+Dockerfile               # production image (frontend built into the backend)
+render.yaml              # Render Blueprint
 ```
