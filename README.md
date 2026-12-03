@@ -29,7 +29,7 @@ React chat UI ──HTTPS──▶ FastAPI
 
 - [x] **1. Project setup**: FastAPI + React + Postgres, Docker Compose, migrations, CI
 - [x] **2. Google sign-in + Calendar**: OAuth, encrypted token storage, list/create events
-- [ ] **3. Chat agent**: Claude tool-use loop, calendar tools, saved conversations
+- [x] **3. Chat agent**: Claude tool-use loop, calendar tools, saved conversations
 - [ ] **4. Slot filling + confirm**: follow-up questions, draft events, confirm cards, time zones
 - [ ] **5. Smart scheduling + reminders**: multi-attendee free/busy, ranked slots, reminders
 - [ ] **6. Polish**: streaming, evals, tests, deploy
@@ -56,6 +56,26 @@ cp .env.example .env
 ```
 
 While the consent screen is in "Testing", only the test users you added can sign in, and Google shows an "unverified app" warning. That is expected for a personal project; click **Continue**.
+
+## Claude API setup
+
+The chat agent calls Claude (`claude-opus-5-5` by default). Put a key from the [Claude Console](https://platform.claude.com/) in `backend/.env`:
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+For running the backend directly on your machine (not in Docker), `ant auth login` also works: the SDK picks up that sign-in when no key is set.
+
+## How the agent works
+
+`backend/app/agent/` holds the AI part:
+
+- **`tools.py`**: five calendar tools Claude can call (`list_events`, `find_free_slots`, `create_event`, `update_event`, `delete_event`), each with a JSON schema for Claude and a Pydantic model that validates the input before anything touches the calendar. Bad input goes back to Claude as an `is_error` tool result so it can correct itself.
+- **`agent.py`**: the tool-use loop. Each user turn is sent with the conversation history; while Claude answers with `tool_use`, the tools run and their results go back in one message; the loop ends on a normal reply (or after 8 steps). Every turn is stored in Postgres exactly as sent and received and replayed unchanged next time, which keeps prompt caching effective.
+- **`prompts.py`**: the system prompt. It tells Claude to resolve relative dates against a context line sent with each message (current time and the user's time zone), ask one question when details are missing, check conflicts, and get the user's confirmation before creating, moving or cancelling anything.
+
+Requests use adaptive thinking at `medium` effort (`ANTHROPIC_EFFORT`) and the API's server-side refusal fallback.
 
 ## Run it locally
 
@@ -99,13 +119,17 @@ npm run dev
 | POST | `/api/auth/logout` | Clears the session |
 | GET | `/api/calendar/events?start=&end=` | Events from your primary calendar (default: next 7 days) |
 | POST | `/api/calendar/events` | Creates an event (times are in your calendar's time zone) |
+| POST | `/api/chat` | Sends a message to the assistant; starts or continues a conversation |
+| GET | `/api/conversations` | Your recent conversations |
+| GET | `/api/conversations/{id}/messages` | A conversation as displayed in the chat |
+| DELETE | `/api/conversations/{id}` | Deletes a conversation |
 
 Google tokens are encrypted at rest with Fernet, refreshed automatically before they expire, and never sent to the browser. The browser only holds a signed session cookie.
 
 ## Tests
 
 ```bash
-cd backend && uv run pytest        # unit tests; Google is mocked with respx
+cd backend && uv run pytest        # unit tests; Google is mocked with respx, Claude with a scripted fake
 cd frontend && npm run lint && npm run build
 ```
 
@@ -114,9 +138,10 @@ cd frontend && npm run lint && npm run build
 ```
 backend/
   app/
-    api/        # FastAPI routers (health, auth, calendar)
-    models/     # SQLAlchemy models (users, oauth_tokens)
-    services/   # Google OAuth + Calendar clients
+    agent/      # Claude tool-use loop, tools, system prompt
+    api/        # FastAPI routers (health, auth, calendar, chat)
+    models/     # SQLAlchemy models (users, oauth_tokens, conversations, messages)
+    services/   # Google OAuth + Calendar clients, free-slot finder
     config.py   # settings from env
     db.py       # async engine, session, Base
     deps.py     # FastAPI dependencies (current user, calendar client)
@@ -127,7 +152,7 @@ backend/
 frontend/
   src/
     api/        # API client
-    components/ # CalendarPanel, QuickAdd
+    components/ # ChatPanel, CalendarPanel, QuickAdd
     App.tsx
 docker-compose.yml
 ```

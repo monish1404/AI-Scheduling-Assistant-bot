@@ -28,8 +28,12 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
-    # Filled in by later milestones.
+    # Claude. The SDK also accepts ANTHROPIC_API_KEY directly from the environment.
     anthropic_api_key: str = ""
+    anthropic_model: str = "claude-opus-5-5"
+    # low | medium | high | xhigh | max. Scheduling chat is short, tool-driven turns.
+    anthropic_effort: str = "medium"
+    agent_max_steps: int = 8
 
     @property
     def google_redirect_uri(self) -> str:

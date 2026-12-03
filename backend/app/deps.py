@@ -39,3 +39,16 @@ def get_calendar(
 
 
 CalendarDep = Annotated[GoogleCalendarClient, Depends(get_calendar)]
+
+
+_anthropic_client = None
+
+
+def get_anthropic(settings: SettingsDep):
+    """One shared AsyncAnthropic client per process (it pools connections)."""
+    global _anthropic_client
+    if _anthropic_client is None:
+        from app.agent.agent import make_client
+
+        _anthropic_client = make_client(settings.anthropic_api_key)
+    return _anthropic_client

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { checkHealth, getMe, loginUrl, logout, type HealthStatus, type User } from './api/client'
 import CalendarPanel from './components/CalendarPanel'
+import ChatPanel from './components/ChatPanel'
 
 function StatusDot({ label, status }: { label: string; status: HealthStatus }) {
   return (
@@ -17,6 +18,7 @@ export default function App() {
   })
   // undefined = still loading, null = signed out
   const [user, setUser] = useState<User | null | undefined>(undefined)
+  const [calendarVersion, setCalendarVersion] = useState(0)
   const authError = new URLSearchParams(window.location.search).get('auth_error')
 
   useEffect(() => {
@@ -64,18 +66,18 @@ export default function App() {
       ) : (
         <main className="panes">
           <section className="pane chat" aria-label="Chat">
-            <h2>Assistant</h2>
-            <p className="muted">
-              Ask in plain English, e.g. “Book 30 minutes with Priya next Tuesday afternoon.” The
-              chat agent arrives in milestone 3.
-            </p>
-            <form className="composer" onSubmit={(e) => e.preventDefault()}>
-              <input placeholder="Type a request…" disabled />
-              <button disabled>Send</button>
-            </form>
+            {user ? (
+              <ChatPanel onCalendarChanged={() => setCalendarVersion((v) => v + 1)} />
+            ) : (
+              <p className="muted">Loading…</p>
+            )}
           </section>
           <aside className="pane calendar" aria-label="Calendar">
-            {user ? <CalendarPanel user={user} /> : <p className="muted">Loading…</p>}
+            {user ? (
+              <CalendarPanel key={calendarVersion} user={user} />
+            ) : (
+              <p className="muted">Loading…</p>
+            )}
           </aside>
         </main>
       )}
