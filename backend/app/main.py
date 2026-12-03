@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import auth, calendar, health
+from app.api import auth, calendar, chat, health
 from app.config import get_settings
 
 
@@ -27,7 +27,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for module in (health, auth, calendar):
+    for module in (health, auth, calendar, chat):
         app.include_router(module.router, prefix="/api")
     return app
 

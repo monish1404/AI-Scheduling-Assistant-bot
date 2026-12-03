@@ -62,3 +62,27 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
   background: transparent; color: inherit; font: inherit; min-width: 0; }
 .quick-add .row input[type='date'] { flex: 1; min-width: 150px; }
 .quick-add button { padding: 9px 14px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; }
+
+/* Milestone 3: chat */
+.chat { min-height: 0; }
+.panes { min-height: 0; }
+.chat .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+  padding: 8px 2px; min-height: 240px; max-height: calc(100vh - 220px); }
+.bubble { max-width: 85%; padding: 10px 12px; border-radius: 12px; line-height: 1.45; }
+.bubble p { margin: 0; white-space: pre-wrap; }
+.bubble.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+.bubble.assistant { align-self: flex-start; background: var(--bg); border: 1px solid var(--border);
+  border-bottom-left-radius: 4px; }
+.bubble.error { align-self: flex-start; color: var(--error); border: 1px solid var(--error); }
+.bubble.typing { color: var(--muted); font-style: italic; }
+.tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.tool { font-size: 0.75rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px;
+  padding: 2px 8px; }
+.tool.failed { color: var(--error); border-color: var(--error); }
+.empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.chip { border: 1px solid var(--border); background: transparent; color: inherit; border-radius: 999px;
+  padding: 6px 12px; cursor: pointer; font: inherit; font-size: 0.9rem; text-align: left; }
+.chip:hover { border-color: var(--accent); }
+.conv-picker select { max-width: 220px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border);
+  background: transparent; color: inherit; font: inherit; font-size: 0.85rem; }
+.composer { margin-top: 8px; }

@@ -85,3 +85,37 @@ export const listEvents = () => request<CalendarEvent[]>('/api/calendar/events')
 
 export const createEvent = (event: NewEvent) =>
   request<CalendarEvent>('/api/calendar/events', { method: 'POST', body: JSON.stringify(event) })
+
+export interface ToolCall {
+  name: string
+  ok: boolean
+}
+
+export interface ChatResponse {
+  conversation_id: number
+  reply: string
+  tool_calls: ToolCall[]
+  calendar_changed: boolean
+}
+
+export interface Conversation {
+  id: number
+  title: string
+  updated_at: string
+}
+
+export interface DisplayMessage {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export const sendChat = (message: string, conversationId: number | null) =>
+  request<ChatResponse>('/api/chat', {
+    method: 'POST',
+    body: JSON.stringify({ message, conversation_id: conversationId }),
+  })
+
+export const listConversations = () => request<Conversation[]>('/api/conversations')
+
+export const getConversationMessages = (id: number) =>
+  request<DisplayMessage[]>(`/api/conversations/${id}/messages`)
