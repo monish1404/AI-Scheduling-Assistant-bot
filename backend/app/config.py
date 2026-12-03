@@ -15,10 +15,29 @@ class Settings(BaseSettings):
     )
     cors_origins: list[str] = ["http://localhost:5173"]
 
-    # Filled in by later milestones.
-    anthropic_api_key: str = ""
+    # Where the browser reaches the app. In dev the Vite server proxies /api to FastAPI,
+    # so the OAuth redirect and the session cookie both live on this origin.
+    public_url: str = "http://localhost:5173"
+
+    # Signs the session cookie. Must be set to a long random value outside development.
+    session_secret: str = "dev-only-change-me"
+    # Fernet key that encrypts OAuth tokens at rest. Generate with:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    token_encryption_key: str = ""
+
     google_client_id: str = ""
     google_client_secret: str = ""
+
+    # Filled in by later milestones.
+    anthropic_api_key: str = ""
+
+    @property
+    def google_redirect_uri(self) -> str:
+        return f"{self.public_url.rstrip('/')}/api/auth/google/callback"
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.public_url.startswith("https://")
 
 
 @lru_cache

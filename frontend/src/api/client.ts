@@ -1,14 +1,87 @@
 export type HealthStatus = 'checking' | 'ok' | 'down'
 
-async function getJson(path: string): Promise<unknown> {
-  const res = await fetch(path)
-  if (!res.ok) throw new Error(`${path} returned ${res.status}`)
-  return res.json()
+export interface User {
+  id: number
+  email: string
+  name: string | null
+  picture_url: string | null
+  timezone: string
+  calendar_connected: boolean
+}
+
+export interface EventTime {
+  date_time: string | null
+  date: string | null
+  time_zone: string | null
+}
+
+export interface CalendarEvent {
+  id: string
+  summary: string
+  description: string | null
+  location: string | null
+  start: EventTime
+  end: EventTime
+  attendees: string[]
+  html_link: string | null
+  all_day: boolean
+}
+
+export interface NewEvent {
+  summary: string
+  start: string // local ISO datetime without offset, interpreted in the user's time zone
+  end: string
+  attendees?: string[]
+}
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  })
+  if (!res.ok) {
+    let detail = `${res.status}`
+    try {
+      const body = await res.json()
+      if (typeof body.detail === 'string') detail = body.detail
+    } catch {
+      /* body was not JSON */
+    }
+    throw new ApiError(res.status, detail)
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T
 }
 
 export async function checkHealth(): Promise<{ api: HealthStatus; db: HealthStatus }> {
-  const api = await getJson('/api/health').then(() => 'ok' as const, () => 'down' as const)
+  const api = await request('/api/health').then(() => 'ok' as const, () => 'down' as const)
   if (api === 'down') return { api, db: 'down' }
-  const db = await getJson('/api/health/db').then(() => 'ok' as const, () => 'down' as const)
+  const db = await request('/api/health/db').then(() => 'ok' as const, () => 'down' as const)
   return { api, db }
 }
+
+export async function getMe(): Promise<User | null> {
+  try {
+    return await request<User>('/api/auth/me')
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return null
+    throw e
+  }
+}
+
+export const loginUrl = '/api/auth/google/login'
+
+export const logout = () => request<void>('/api/auth/logout', { method: 'POST' })
+
+export const listEvents = () => request<CalendarEvent[]>('/api/calendar/events')
+
+export const createEvent = (event: NewEvent) =>
+  request<CalendarEvent>('/api/calendar/events', { method: 'POST', body: JSON.stringify(event) })

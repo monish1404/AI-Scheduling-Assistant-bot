@@ -28,11 +28,34 @@ React chat UI ──HTTPS──▶ FastAPI
 ## Roadmap
 
 - [x] **1. Project setup**: FastAPI + React + Postgres, Docker Compose, migrations, CI
-- [ ] **2. Google sign-in + Calendar**: OAuth, encrypted token storage, list/create events
+- [x] **2. Google sign-in + Calendar**: OAuth, encrypted token storage, list/create events
 - [ ] **3. Chat agent**: Claude tool-use loop, calendar tools, saved conversations
 - [ ] **4. Slot filling + confirm**: follow-up questions, draft events, confirm cards, time zones
 - [ ] **5. Smart scheduling + reminders**: multi-attendee free/busy, ranked slots, reminders
 - [ ] **6. Polish**: streaming, evals, tests, deploy
+
+## Google Cloud setup (one time, about 10 minutes)
+
+The app signs you in with Google and reads/writes your calendar, so it needs its own OAuth client.
+
+1. Open the [Google Cloud console](https://console.cloud.google.com/) and create a project (e.g. "SmartSchedule AI").
+2. **APIs & Services > Library**: enable the **Google Calendar API**.
+3. **APIs & Services > OAuth consent screen** (Google Auth Platform): choose **External**, fill in the app name and your email. Under **Audience**, add your own Google account as a **test user**. Under **Data access**, add the scopes `openid`, `email`, `profile`, `.../auth/calendar.events` and `.../auth/calendar.readonly`.
+4. **APIs & Services > Credentials > Create credentials > OAuth client ID**: type **Web application**.
+   - Authorized JavaScript origin: `http://localhost:5173`
+   - Authorized redirect URI: `http://localhost:5173/api/auth/google/callback`
+5. Copy the client ID and secret into `backend/.env`:
+
+```bash
+cd backend
+cp .env.example .env
+# then fill in:
+#   GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET   from step 5
+#   SESSION_SECRET        python -c "import secrets; print(secrets.token_urlsafe(48))"
+#   TOKEN_ENCRYPTION_KEY  python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+While the consent screen is in "Testing", only the test users you added can sign in, and Google shows an "unverified app" warning. That is expected for a personal project; click **Continue**.
 
 ## Run it locally
 
@@ -41,6 +64,8 @@ React chat UI ──HTTPS──▶ FastAPI
 ```bash
 docker compose up --build
 ```
+
+Create `backend/.env` first (see Google Cloud setup above); Compose loads it.
 
 - App: http://localhost:5173
 - API docs: http://localhost:8000/docs
@@ -63,10 +88,24 @@ npm install
 npm run dev
 ```
 
+## API
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| GET | `/api/health`, `/api/health/db` | Liveness and database readiness |
+| GET | `/api/auth/google/login` | Starts Google sign-in |
+| GET | `/api/auth/google/callback` | OAuth redirect target; creates the user and stores tokens |
+| GET | `/api/auth/me` | Current user, or 401 |
+| POST | `/api/auth/logout` | Clears the session |
+| GET | `/api/calendar/events?start=&end=` | Events from your primary calendar (default: next 7 days) |
+| POST | `/api/calendar/events` | Creates an event (times are in your calendar's time zone) |
+
+Google tokens are encrypted at rest with Fernet, refreshed automatically before they expire, and never sent to the browser. The browser only holds a signed session cookie.
+
 ## Tests
 
 ```bash
-cd backend && uv run pytest        # unit tests (SQLite in memory)
+cd backend && uv run pytest        # unit tests; Google is mocked with respx
 cd frontend && npm run lint && npm run build
 ```
 
@@ -75,15 +114,20 @@ cd frontend && npm run lint && npm run build
 ```
 backend/
   app/
-    api/        # FastAPI routers
+    api/        # FastAPI routers (health, auth, calendar)
+    models/     # SQLAlchemy models (users, oauth_tokens)
+    services/   # Google OAuth + Calendar clients
     config.py   # settings from env
     db.py       # async engine, session, Base
+    deps.py     # FastAPI dependencies (current user, calendar client)
+    security.py # token encryption
     main.py     # app factory
   alembic/      # migrations
   tests/
 frontend/
   src/
     api/        # API client
+    components/ # CalendarPanel, QuickAdd
     App.tsx
 docker-compose.yml
 ```
