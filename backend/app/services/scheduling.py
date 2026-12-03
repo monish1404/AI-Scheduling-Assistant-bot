@@ -1,5 +1,6 @@
 """Pure scheduling helpers: turn busy intervals into ranked free slots."""
 
+from collections.abc import Iterable
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -24,21 +25,29 @@ def free_slots(
     step: timedelta = timedelta(minutes=30),
     max_per_day: int = 3,
     limit: int = 10,
+    work_days: Iterable[int] = range(5),
+    buffer: timedelta = timedelta(0),
 ) -> list[Slot]:
     """Free slots of `duration` inside working hours, earliest first.
 
     Mirrors the reference bot's behaviour: at most `max_per_day` options per day and
     `limit` overall, so the user gets a short spread of choices, not a wall of times.
-    Slots start on `step` boundaries (e.g. :00 and :30) and skip weekends.
+    Slots start on `step` boundaries (e.g. :00 and :30) and only fall on `work_days`
+    (Monday=0). `buffer` keeps that much free time either side of every busy block.
+    `busy` may merge several people's calendars: a slot must be free for all of them.
     """
     zone = ZoneInfo(tz)
-    busy_sorted = sorted(busy, key=lambda b: b.start)
+    days = set(work_days)
+    busy_sorted = sorted(
+        (BusyBlock(start=b.start - buffer, end=b.end + buffer) for b in busy),
+        key=lambda b: b.start,
+    )
     results: list[Slot] = []
 
     day = window_start.astimezone(zone).date()
     last_day = window_end.astimezone(zone).date()
     while day <= last_day and len(results) < limit:
-        if day.weekday() < 5:  # Mon-Fri
+        if day.weekday() in days:
             opens = datetime.combine(day, day_start, zone)
             closes = datetime.combine(day, day_end, zone)
             cursor = max(opens, _ceil_to_step(window_start.astimezone(zone), step))

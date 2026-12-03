@@ -12,6 +12,8 @@ from app.agent.tools import CalendarTools, ToolError
 from app.db import SessionDep
 from app.deps import CalendarDep, CurrentUser, SettingsDep, get_anthropic
 from app.models import Conversation, Message, PendingAction
+from app.services.preferences import load_preferences
+from app.services.reminders import DbAssistantStore
 
 router = APIRouter(tags=["chat"])
 
@@ -149,7 +151,14 @@ async def chat(
     history = [{"role": m.role, "content": m.content} for m in conv.messages]
     agent = SchedulingAgent(
         client,
-        CalendarTools(calendar, user.timezone, proposer=propose),
+        CalendarTools(
+            calendar,
+            user.timezone,
+            proposer=propose,
+            prefs=load_preferences(user),
+            store=DbAssistantStore(session, user),
+            own_email=user.email,
+        ),
         model=settings.anthropic_model,
         effort=settings.anthropic_effort,
         max_steps=settings.agent_max_steps,
@@ -202,7 +211,7 @@ async def confirm_action(
 ) -> ActionResultOut:
     action = await _pending_action(session, user.id, action_id)
     conv = await _own_conversation(session, user.id, action.conversation_id)
-    tools = CalendarTools(calendar, user.timezone)
+    tools = CalendarTools(calendar, user.timezone, own_email=user.email)
     try:
         outcome = await tools.execute(action.tool, action.input)
     except ToolError as exc:

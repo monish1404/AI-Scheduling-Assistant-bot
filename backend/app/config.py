@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     anthropic_effort: str = "medium"
     agent_max_steps: int = 8
 
+    # How often the background job prepares reminders for upcoming events. 0 turns it off
+    # (tests do this; with several API workers, run it in only one of them).
+    reminder_sync_seconds: int = 60
+
     @property
     def google_redirect_uri(self) -> str:
         return f"{self.public_url.rstrip('/')}/api/auth/google/callback"

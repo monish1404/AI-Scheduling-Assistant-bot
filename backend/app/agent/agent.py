@@ -15,6 +15,7 @@ import anthropic
 
 from app.agent.prompts import SYSTEM_PROMPT
 from app.agent.tools import TOOL_DEFINITIONS, WRITE_TOOLS, CalendarTools, ToolError
+from app.services.preferences import PreferencesData
 
 log = logging.getLogger(__name__)
 
@@ -49,9 +50,12 @@ class AgentResult:
         return any(c.ok and c.name in WRITE_TOOLS and not c.proposed for c in self.tool_calls)
 
 
-def context_line(now: datetime, tz: str) -> str:
+def context_line(now: datetime, tz: str, prefs: PreferencesData | None = None) -> str:
     local = now.astimezone(ZoneInfo(tz))
-    return f"[Context: it is {local:%A %Y-%m-%d %H:%M} in the user's time zone {tz}.]"
+    line = f"[Context: it is {local:%A %Y-%m-%d %H:%M} in the user's time zone {tz}."
+    if prefs is not None:
+        line += f" Preferences: {prefs.describe()}."
+    return line + "]"
 
 
 def _to_dict(block: Any) -> dict[str, Any]:
@@ -85,7 +89,7 @@ class SchedulingAgent:
         user_turn = {
             "role": "user",
             "content": [
-                {"type": "text", "text": context_line(now, self.tools.tz)},
+                {"type": "text", "text": context_line(now, self.tools.tz, self.tools.prefs)},
                 {"type": "text", "text": user_text},
             ],
         }
@@ -111,7 +115,7 @@ class SchedulingAgent:
             if response.stop_reason == "refusal":
                 return AgentResult(
                     "Sorry, I can't help with that one. I can look up, book, move or "
-                    "cancel events on your calendar.",
+                    "cancel events on your calendar, and set reminders.",
                     new,
                     calls,
                 )

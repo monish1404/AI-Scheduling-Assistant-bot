@@ -46,6 +46,13 @@ class BusyBlock(BaseModel):
     end: datetime
 
 
+class FreeBusy(BaseModel):
+    """Busy times per calendar id, plus the calendars Google could not read."""
+
+    busy: dict[str, list[BusyBlock]] = {}
+    errors: dict[str, str] = {}
+
+
 class EventPatch(BaseModel):
     summary: str | None = None
     start: datetime | None = None
@@ -206,14 +213,33 @@ class GoogleCalendarClient:
 
     async def busy_blocks(self, time_min: datetime, time_max: datetime) -> list[BusyBlock]:
         """Busy intervals on the user's primary calendar (Google free/busy API)."""
+        result = await self.free_busy(time_min, time_max, ["primary"])
+        return result.busy.get("primary", [])
+
+    async def free_busy(
+        self, time_min: datetime, time_max: datetime, calendars: list[str]
+    ) -> FreeBusy:
+        """Free/busy for several calendars at once ("primary" or people's email addresses).
+
+        Google only shares another person's free/busy when their calendar is visible to
+        the user (same Workspace domain, or shared with them). Others come back in
+        `errors`, e.g. {"bob@gmail.com": "notFound"}.
+        """
         data = await self._request(
             "POST",
             "/freeBusy",
             json={
                 "timeMin": time_min.isoformat(),
                 "timeMax": time_max.isoformat(),
-                "items": [{"id": "primary"}],
+                "items": [{"id": c} for c in calendars[:50]],
             },
         )
-        busy = data.get("calendars", {}).get("primary", {}).get("busy", [])
-        return [BusyBlock(start=b["start"], end=b["end"]) for b in busy]
+        result = FreeBusy()
+        for cal_id, info in data.get("calendars", {}).items():
+            if info.get("errors"):
+                result.errors[cal_id] = info["errors"][0].get("reason", "unknown")
+            else:
+                result.busy[cal_id] = [
+                    BusyBlock(start=b["start"], end=b["end"]) for b in info.get("busy", [])
+                ]
+        return result

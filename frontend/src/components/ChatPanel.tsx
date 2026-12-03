@@ -23,12 +23,18 @@ const TOOL_LABELS: Record<string, string> = {
   create_event: 'Drafted an event',
   update_event: 'Drafted a change',
   delete_event: 'Drafted a cancellation',
+  update_preferences: 'Saved your preferences',
+  set_reminder: 'Set a reminder',
+  list_reminders: 'Checked your reminders',
+  cancel_reminder: 'Cancelled a reminder',
 }
 
 const EXAMPLES = [
   "What's on my calendar tomorrow?",
   'Find 45 minutes for a 1:1 with priya@example.com next week',
   'Move my standup on Friday to 10am',
+  'No meetings before 10, and keep 15 minutes between them',
+  'Remind me to send the deck at 4pm',
 ]
 
 export default function ChatPanel({
