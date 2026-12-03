@@ -67,7 +67,10 @@ export default function App() {
         <main className="panes">
           <section className="pane chat" aria-label="Chat">
             {user ? (
-              <ChatPanel onCalendarChanged={() => setCalendarVersion((v) => v + 1)} />
+              <ChatPanel
+                timeZone={user.timezone}
+                onCalendarChanged={() => setCalendarVersion((v) => v + 1)}
+              />
             ) : (
               <p className="muted">Loading…</p>
             )}

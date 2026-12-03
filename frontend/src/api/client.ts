@@ -91,10 +91,57 @@ export interface ToolCall {
   ok: boolean
 }
 
+export interface EventSummary {
+  event_id?: string
+  summary: string
+  start?: string
+  end?: string
+  all_day?: boolean
+  date?: string
+  attendees?: string[]
+  location?: string
+}
+
+export type ActionPreview =
+  | {
+      kind: 'create'
+      summary: string
+      start: string
+      end: string
+      attendees: string[]
+      location: string | null
+      conflicts: EventSummary[]
+    }
+  | {
+      kind: 'update'
+      event_id: string
+      current: EventSummary
+      changes: Partial<Pick<EventSummary, 'summary' | 'start' | 'end' | 'attendees' | 'location'>>
+      conflicts: EventSummary[]
+    }
+  | ({ kind: 'delete'; event_id: string } & EventSummary)
+
+export type ActionStatus = 'pending' | 'confirmed' | 'cancelled' | 'failed' | 'superseded'
+
+export interface Action {
+  id: number
+  tool: 'create_event' | 'update_event' | 'delete_event'
+  status: ActionStatus
+  preview: ActionPreview
+  result: Record<string, unknown> | null
+}
+
+export interface ActionResult {
+  action: Action
+  message: string
+  calendar_changed: boolean
+}
+
 export interface ChatResponse {
   conversation_id: number
   reply: string
   tool_calls: ToolCall[]
+  actions: Action[]
   calendar_changed: boolean
 }
 
@@ -104,9 +151,10 @@ export interface Conversation {
   updated_at: string
 }
 
-export interface DisplayMessage {
-  role: 'user' | 'assistant'
-  text: string
+export interface DisplayItem {
+  role: 'user' | 'assistant' | 'action'
+  text?: string
+  action?: Action
 }
 
 export const sendChat = (message: string, conversationId: number | null) =>
@@ -118,4 +166,10 @@ export const sendChat = (message: string, conversationId: number | null) =>
 export const listConversations = () => request<Conversation[]>('/api/conversations')
 
 export const getConversationMessages = (id: number) =>
-  request<DisplayMessage[]>(`/api/conversations/${id}/messages`)
+  request<DisplayItem[]>(`/api/conversations/${id}/messages`)
+
+export const confirmAction = (id: number) =>
+  request<ActionResult>(`/api/actions/${id}/confirm`, { method: 'POST' })
+
+export const cancelAction = (id: number) =>
+  request<ActionResult>(`/api/actions/${id}/cancel`, { method: 'POST' })

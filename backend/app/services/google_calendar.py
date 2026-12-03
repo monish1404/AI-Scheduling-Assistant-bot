@@ -193,6 +193,10 @@ class GoogleCalendarClient:
         )
         return parse_event(data)
 
+    async def get_event(self, event_id: str) -> CalendarEvent:
+        data = await self._request("GET", f"/calendars/primary/events/{quote(event_id, safe='')}")
+        return parse_event(data)
+
     async def delete_event(self, event_id: str) -> None:
         await self._request(
             "DELETE",
