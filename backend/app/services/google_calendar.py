@@ -1,6 +1,7 @@
 """Thin async client for the Google Calendar v3 REST API."""
 
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel
@@ -38,6 +39,21 @@ class CalendarEvent(BaseModel):
     attendees: list[str] = []
     html_link: str | None = None
     all_day: bool = False
+
+
+class BusyBlock(BaseModel):
+    start: datetime
+    end: datetime
+
+
+class EventPatch(BaseModel):
+    summary: str | None = None
+    start: datetime | None = None
+    end: datetime | None = None
+    description: str | None = None
+    location: str | None = None
+    attendees: list[str] | None = None
+    time_zone: str | None = None
 
 
 class NewEvent(BaseModel):
@@ -112,6 +128,8 @@ class GoogleCalendarClient:
     async def _request(self, method: str, path: str, **kwargs) -> dict:
         headers = {"Authorization": f"Bearer {await self._access_token()}"}
         resp = await self.http.request(method, f"{API}{path}", headers=headers, **kwargs)
+        if resp.status_code in (404, 410):
+            raise CalendarError("Event not found", status_code=404)
         if resp.status_code == 401:
             raise CalendarError("Google rejected the access token; sign in again", 401)
         if resp.status_code >= 400:
@@ -153,3 +171,45 @@ class GoogleCalendarClient:
     async def get_timezone(self) -> str | None:
         data = await self._request("GET", "/users/me/settings/timezone")
         return data.get("value")
+
+    async def update_event(self, event_id: str, patch: EventPatch) -> CalendarEvent:
+        tz = patch.time_zone or self.user.timezone
+        body: dict = {}
+        for field in ("summary", "description", "location"):
+            value = getattr(patch, field)
+            if value is not None:
+                body[field] = value
+        if patch.start is not None:
+            body["start"] = {"dateTime": patch.start.isoformat(), "timeZone": tz}
+        if patch.end is not None:
+            body["end"] = {"dateTime": patch.end.isoformat(), "timeZone": tz}
+        if patch.attendees is not None:
+            body["attendees"] = [{"email": e} for e in patch.attendees]
+        data = await self._request(
+            "PATCH",
+            f"/calendars/primary/events/{quote(event_id, safe='')}",
+            json=body,
+            params={"sendUpdates": "all"},
+        )
+        return parse_event(data)
+
+    async def delete_event(self, event_id: str) -> None:
+        await self._request(
+            "DELETE",
+            f"/calendars/primary/events/{quote(event_id, safe='')}",
+            params={"sendUpdates": "all"},
+        )
+
+    async def busy_blocks(self, time_min: datetime, time_max: datetime) -> list[BusyBlock]:
+        """Busy intervals on the user's primary calendar (Google free/busy API)."""
+        data = await self._request(
+            "POST",
+            "/freeBusy",
+            json={
+                "timeMin": time_min.isoformat(),
+                "timeMax": time_max.isoformat(),
+                "items": [{"id": "primary"}],
+            },
+        )
+        busy = data.get("calendars", {}).get("primary", {}).get("busy", [])
+        return [BusyBlock(start=b["start"], end=b["end"]) for b in busy]
