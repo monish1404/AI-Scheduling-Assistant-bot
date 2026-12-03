@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,6 +39,19 @@ class Settings(BaseSettings):
     # How often the background job prepares reminders for upcoming events. 0 turns it off
     # (tests do this; with several API workers, run it in only one of them).
     reminder_sync_seconds: int = 60
+
+    # Built React app to serve (the production Docker image sets this). Empty in dev,
+    # where Vite serves the frontend.
+    static_dir: str = ""
+
+    @field_validator("database_url")
+    @classmethod
+    def _async_driver(cls, url: str) -> str:
+        # Hosts like Render, Railway and Heroku hand out postgres:// URLs; use asyncpg.
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+asyncpg://" + url[len(prefix) :]
+        return url
 
     @property
     def google_redirect_uri(self) -> str:
