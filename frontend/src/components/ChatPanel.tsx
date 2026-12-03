@@ -3,22 +3,26 @@ import {
   getConversationMessages,
   listConversations,
   sendChat,
+  type Action,
+  type ActionResult,
   type Conversation,
   type ToolCall,
 } from '../api/client'
+import ActionCard from './ActionCard'
 
 interface ChatMessage {
-  role: 'user' | 'assistant' | 'error'
+  role: 'user' | 'assistant' | 'error' | 'action' | 'note'
   text: string
   tools?: ToolCall[]
+  action?: Action
 }
 
 const TOOL_LABELS: Record<string, string> = {
   list_events: 'Checked your calendar',
   find_free_slots: 'Looked for free time',
-  create_event: 'Created an event',
-  update_event: 'Updated an event',
-  delete_event: 'Cancelled an event',
+  create_event: 'Drafted an event',
+  update_event: 'Drafted a change',
+  delete_event: 'Drafted a cancellation',
 }
 
 const EXAMPLES = [
@@ -27,7 +31,13 @@ const EXAMPLES = [
   'Move my standup on Friday to 10am',
 ]
 
-export default function ChatPanel({ onCalendarChanged }: { onCalendarChanged: () => void }) {
+export default function ChatPanel({
+  timeZone,
+  onCalendarChanged,
+}: {
+  timeZone: string
+  onCalendarChanged: () => void
+}) {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [conversationId, setConversationId] = useState<number | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -48,7 +58,8 @@ export default function ChatPanel({ onCalendarChanged }: { onCalendarChanged: ()
     setMessages([])
     if (id === null) return
     try {
-      setMessages(await getConversationMessages(id))
+      const items = await getConversationMessages(id)
+      setMessages(items.map((i) => ({ role: i.role, text: i.text ?? '', action: i.action })))
     } catch (e) {
       setMessages([{ role: 'error', text: (e as Error).message }])
     }
@@ -62,7 +73,18 @@ export default function ChatPanel({ onCalendarChanged }: { onCalendarChanged: ()
     setMessages((m) => [...m, { role: 'user', text: message }])
     try {
       const res = await sendChat(message, conversationId)
-      setMessages((m) => [...m, { role: 'assistant', text: res.reply, tools: res.tool_calls }])
+      setMessages((m) => [
+        // The server supersedes unanswered drafts when a new one arrives; mirror that.
+        ...(res.actions.length > 0
+          ? m.map((msg) =>
+              msg.action?.status === 'pending'
+                ? { ...msg, action: { ...msg.action, status: 'superseded' as const } }
+                : msg,
+            )
+          : m),
+        ...res.actions.map((a) => ({ role: 'action' as const, text: '', action: a })),
+        { role: 'assistant', text: res.reply, tools: res.tool_calls },
+      ])
       if (conversationId === null) {
         setConversationId(res.conversation_id)
         listConversations().then(setConversations, () => {})
@@ -73,6 +95,14 @@ export default function ChatPanel({ onCalendarChanged }: { onCalendarChanged: ()
     } finally {
       setBusy(false)
     }
+  }
+
+  function onActionResolved(res: ActionResult) {
+    setMessages((m) => [
+      ...m.map((msg) => (msg.action?.id === res.action.id ? { ...msg, action: res.action } : msg)),
+      { role: 'note', text: res.message },
+    ])
+    if (res.calendar_changed) onCalendarChanged()
   }
 
   function submit(e: FormEvent) {
@@ -111,7 +141,15 @@ export default function ChatPanel({ onCalendarChanged }: { onCalendarChanged: ()
             ))}
           </div>
         )}
-        {messages.map((m, i) => (
+        {messages.map((m, i) =>
+          m.role === 'action' && m.action ? (
+            <ActionCard
+              key={`a${m.action.id}`}
+              action={m.action}
+              timeZone={timeZone}
+              onResolved={onActionResolved}
+            />
+          ) : (
           <div key={i} className={`bubble ${m.role}`}>
             {m.tools && m.tools.length > 0 && (
               <div className="tools">
@@ -125,7 +163,8 @@ export default function ChatPanel({ onCalendarChanged }: { onCalendarChanged: ()
             )}
             <p>{m.text}</p>
           </div>
-        ))}
+          ),
+        )}
         {busy && <div className="bubble assistant typing">Thinking…</div>}
         <div ref={bottom} />
       </div>

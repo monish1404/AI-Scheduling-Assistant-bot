@@ -1,6 +1,7 @@
 """Calendar tools exposed to Claude, with their JSON schemas and implementations."""
 
 import json
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -108,8 +109,10 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "create_event",
         "description": (
-            "Create an event on the user's primary calendar and email invitations to any "
-            "attendees. Only call this after the user has confirmed the details."
+            "Propose a new event on the user's primary calendar. Nothing is written yet: the "
+            "app shows the user a confirmation card (with any conflicts) and creates the "
+            "event, emailing invitations to attendees, only if they press Confirm. Call it "
+            "as soon as you know the title, day and time."
         ),
         "input_schema": {
             "type": "object",
@@ -132,8 +135,9 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "update_event",
         "description": (
-            "Change an existing event: move it, rename it, or change its guests. Pass only "
-            "the fields that change. Only call this after the user has confirmed."
+            "Propose a change to an existing event: move it, rename it, or change its guests. "
+            "Pass only the fields that change. The user confirms on a card before anything "
+            "is written."
         ),
         "input_schema": {
             "type": "object",
@@ -157,8 +161,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "delete_event",
         "description": (
-            "Cancel an event and notify its guests. Only call this after the user has "
-            "confirmed which event to cancel."
+            "Propose cancelling an event (guests are notified if the user confirms). The user "
+            "confirms on a card before anything is deleted."
         ),
         "input_schema": {
             "type": "object",
@@ -196,18 +200,39 @@ def _event_summary(ev: CalendarEvent) -> dict[str, Any]:
     return out
 
 
+# Called with (tool name, validated input, preview, tool_use_id); returns the action id.
+Proposer = Callable[[str, dict[str, Any], dict[str, Any], str], Awaitable[int]]
+
+
 class CalendarTools:
-    def __init__(self, calendar: GoogleCalendarClient, tz: str) -> None:
+    def __init__(
+        self, calendar: GoogleCalendarClient, tz: str, proposer: Proposer | None = None
+    ) -> None:
         self.calendar = calendar
         self.tz = tz
+        # With a proposer, write tools only propose; without one they act immediately
+        # (used when the user confirms a proposal).
+        self.proposer = proposer
 
-    async def run(self, name: str, raw_input: dict[str, Any]) -> str:
+    async def run(self, name: str, raw_input: dict[str, Any], tool_use_id: str = "") -> str:
         """Run one tool; return its JSON result. Raises ToolError for model-visible errors."""
-        handler = getattr(self, f"_{name}", None)
-        if handler is None or name not in {t["name"] for t in TOOL_DEFINITIONS}:
+        if name not in {t["name"] for t in TOOL_DEFINITIONS}:
             raise ToolError(f"Unknown tool: {name}")
+        if name in WRITE_TOOLS and self.proposer is not None:
+            return json.dumps(
+                await self._guard(self._propose(name, raw_input, tool_use_id)), default=str
+            )
+        return json.dumps(await self._guard(getattr(self, f"_{name}")(raw_input)), default=str)
+
+    async def execute(self, name: str, raw_input: dict[str, Any]) -> dict[str, Any]:
+        """Carry out a confirmed write. Raises ToolError on failure."""
+        if name not in WRITE_TOOLS:
+            raise ToolError(f"Not a write tool: {name}")
+        return await self._guard(getattr(self, f"_{name}")(raw_input))
+
+    async def _guard(self, coro: Awaitable[dict[str, Any]]) -> dict[str, Any]:
         try:
-            result = await handler(raw_input)
+            return await coro
         except ValidationError as exc:
             problems = "; ".join(
                 f"{'.'.join(map(str, e['loc'])) or 'input'}: {e['msg']}" for e in exc.errors()
@@ -215,7 +240,83 @@ class CalendarTools:
             raise ToolError(f"Invalid input: {problems}") from exc
         except CalendarError as exc:
             raise ToolError(str(exc)) from exc
-        return json.dumps(result, default=str)
+
+    # ---- proposals ---------------------------------------------------------------------
+
+    async def _conflicts(self, start: datetime, end: datetime, skip_id: str | None = None):
+        events = await self.calendar.list_events(start, end)
+        return [
+            _event_summary(e)
+            for e in events
+            if e.id != skip_id
+            and not e.all_day
+            and e.start.date_time
+            and e.end.date_time
+            and e.start.date_time < end
+            and e.end.date_time > start
+        ]
+
+    async def _propose(self, name: str, raw: dict, tool_use_id: str) -> dict[str, Any]:
+        assert self.proposer is not None
+        if name == "create_event":
+            args = CreateEventInput.model_validate(raw)
+            start, end = _local(args.start, self.tz), _local(args.end, self.tz)
+            preview: dict[str, Any] = {
+                "kind": "create",
+                "summary": args.summary,
+                "start": start.astimezone(ZoneInfo(self.tz)).isoformat(),
+                "end": end.astimezone(ZoneInfo(self.tz)).isoformat(),
+                "attendees": [str(a) for a in args.attendees],
+                "location": args.location,
+                "conflicts": await self._conflicts(start, end),
+            }
+        elif name == "update_event":
+            args = UpdateEventInput.model_validate(raw)
+            if not any(v is not None for k, v in args.model_dump().items() if k != "event_id"):
+                raise ToolError("Nothing to change: pass at least one field to update")
+            current = await self.calendar.get_event(args.event_id)
+            cur = _event_summary(current)
+            start = _local(args.start, self.tz) if args.start else current.start.date_time
+            end = _local(args.end, self.tz) if args.end else current.end.date_time
+            if args.start and not args.end and current.start.date_time and current.end.date_time:
+                end = start + (current.end.date_time - current.start.date_time)  # keep length
+                raw = {**raw, "end": _wall(end, self.tz).isoformat()}
+            if start and end and end <= start:
+                raise ToolError("Invalid input: end must be after start")
+            zone = ZoneInfo(self.tz)
+            moved = bool(args.start or args.end)
+            changes: dict[str, Any] = {}
+            if args.summary is not None:
+                changes["summary"] = args.summary
+            if moved and start and end:
+                changes["start"] = start.astimezone(zone).isoformat()
+                changes["end"] = end.astimezone(zone).isoformat()
+            if args.attendees is not None:
+                changes["attendees"] = [str(a) for a in args.attendees]
+            if args.location is not None:
+                changes["location"] = args.location
+            conflicts = []
+            if moved and start and end:
+                conflicts = await self._conflicts(start, end, skip_id=args.event_id)
+            preview = {
+                "kind": "update",
+                "event_id": args.event_id,
+                "current": cur,
+                "changes": changes,
+                "conflicts": conflicts,
+            }
+        else:
+            args = DeleteEventInput.model_validate(raw)
+            current = await self.calendar.get_event(args.event_id)
+            preview = {"kind": "delete", "event_id": args.event_id, **_event_summary(current)}
+
+        action_id = await self.proposer(name, raw, preview, tool_use_id)
+        return {
+            "status": "awaiting_user_confirmation",
+            "action_id": action_id,
+            "preview": preview,
+            "note": "A confirmation card is now shown to the user. Nothing has changed yet.",
+        }
 
     async def _list_events(self, raw: dict) -> dict:
         args = ListEventsInput.model_validate(raw)

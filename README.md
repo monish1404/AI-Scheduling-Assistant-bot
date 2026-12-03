@@ -30,7 +30,7 @@ React chat UI ──HTTPS──▶ FastAPI
 - [x] **1. Project setup**: FastAPI + React + Postgres, Docker Compose, migrations, CI
 - [x] **2. Google sign-in + Calendar**: OAuth, encrypted token storage, list/create events
 - [x] **3. Chat agent**: Claude tool-use loop, calendar tools, saved conversations
-- [ ] **4. Slot filling + confirm**: follow-up questions, draft events, confirm cards, time zones
+- [x] **4. Slot filling + confirm**: follow-up questions, draft events, confirm cards, time zones
 - [ ] **5. Smart scheduling + reminders**: multi-attendee free/busy, ranked slots, reminders
 - [ ] **6. Polish**: streaming, evals, tests, deploy
 
@@ -73,7 +73,9 @@ For running the backend directly on your machine (not in Docker), `ant auth logi
 
 - **`tools.py`**: five calendar tools Claude can call (`list_events`, `find_free_slots`, `create_event`, `update_event`, `delete_event`), each with a JSON schema for Claude and a Pydantic model that validates the input before anything touches the calendar. Bad input goes back to Claude as an `is_error` tool result so it can correct itself.
 - **`agent.py`**: the tool-use loop. Each user turn is sent with the conversation history; while Claude answers with `tool_use`, the tools run and their results go back in one message; the loop ends on a normal reply (or after 8 steps). Every turn is stored in Postgres exactly as sent and received and replayed unchanged next time, which keeps prompt caching effective.
-- **`prompts.py`**: the system prompt. It tells Claude to resolve relative dates against a context line sent with each message (current time and the user's time zone), ask one question when details are missing, check conflicts, and get the user's confirmation before creating, moving or cancelling anything.
+- **`prompts.py`**: the system prompt. It tells Claude to resolve relative dates and vague times ("Tuesday afternoon") against a context line sent with each message (current time and the user's time zone), fill in defaults (30 minutes, a title from the request), and ask one question at a time only for what's really missing.
+
+**Claude never writes to the calendar on its own.** `create_event`, `update_event` and `delete_event` only *propose*: the input is validated, a preview is built (including conflicts with existing events, and keeping an event's length when it's moved), and the proposal is stored as a `pending_action`. The chat shows it as a card; the change runs only when the user presses Confirm (`POST /api/actions/{id}/confirm`). A newer draft replaces an unanswered one, and a note like `[Action 3 confirmed by the user: ...]` is appended to the conversation so Claude knows what happened.
 
 Requests use adaptive thinking at `medium` effort (`ANTHROPIC_EFFORT`) and the API's server-side refusal fallback.
 
@@ -123,6 +125,8 @@ npm run dev
 | GET | `/api/conversations` | Your recent conversations |
 | GET | `/api/conversations/{id}/messages` | A conversation as displayed in the chat |
 | DELETE | `/api/conversations/{id}` | Deletes a conversation |
+| POST | `/api/actions/{id}/confirm` | Carries out a proposed change |
+| POST | `/api/actions/{id}/cancel` | Discards a proposed change |
 
 Google tokens are encrypted at rest with Fernet, refreshed automatically before they expire, and never sent to the browser. The browser only holds a signed session cookie.
 
@@ -140,7 +144,7 @@ backend/
   app/
     agent/      # Claude tool-use loop, tools, system prompt
     api/        # FastAPI routers (health, auth, calendar, chat)
-    models/     # SQLAlchemy models (users, oauth_tokens, conversations, messages)
+    models/     # SQLAlchemy models (users, oauth_tokens, conversations, messages, pending_actions)
     services/   # Google OAuth + Calendar clients, free-slot finder
     config.py   # settings from env
     db.py       # async engine, session, Base
@@ -152,7 +156,7 @@ backend/
 frontend/
   src/
     api/        # API client
-    components/ # ChatPanel, CalendarPanel, QuickAdd
+    components/ # ChatPanel, ActionCard, CalendarPanel, QuickAdd
     App.tsx
 docker-compose.yml
 ```
