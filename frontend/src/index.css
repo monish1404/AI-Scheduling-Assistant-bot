@@ -86,3 +86,25 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
 .conv-picker select { max-width: 220px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border);
   background: transparent; color: inherit; font: inherit; font-size: 0.85rem; }
 .composer { margin-top: 8px; }
+
+/* Milestone 4: confirmation cards */
+:root { --warn: #b45309; --ok: #1f9d55; }
+.action-card { align-self: flex-start; width: min(420px, 90%); border: 1px solid var(--accent);
+  border-radius: 12px; padding: 12px 14px; background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
+.action-card.confirmed { border-color: var(--ok); }
+.action-card.cancelled, .action-card.superseded { border-color: var(--border); opacity: 0.75; }
+.action-card.failed { border-color: var(--error); }
+.action-card h4 { margin: 2px 0 0; font-size: 1rem; }
+.action-card p { margin: 0; }
+.action-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.75rem;
+  text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.action-card.confirmed .action-status { color: var(--ok); font-weight: 600; }
+.warn { color: var(--warn); }
+.ok { color: var(--ok); }
+.action-buttons { display: flex; gap: 8px; margin-top: 8px; }
+.action-buttons button { padding: 8px 14px; border-radius: 8px; border: 0; background: var(--accent);
+  color: #fff; font: inherit; cursor: pointer; }
+.action-buttons button.secondary { background: transparent; color: inherit; border: 1px solid var(--border); }
+.action-buttons button.danger { background: var(--error); }
+.action-buttons button:disabled { opacity: 0.6; cursor: default; }
+.bubble.note { align-self: center; font-size: 0.85rem; color: var(--muted); background: none; padding: 2px 8px; }
