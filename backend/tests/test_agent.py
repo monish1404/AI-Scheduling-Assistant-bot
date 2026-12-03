@@ -18,8 +18,10 @@ class StubCalendar:
     def __init__(self):
         self.created = []
 
-    async def busy_blocks(self, start, end):
-        return []
+    async def free_busy(self, start, end, calendars):
+        from app.services.google_calendar import FreeBusy
+
+        return FreeBusy(busy={c: [] for c in calendars})
 
     async def list_events(self, start, end):
         return []

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { checkHealth, getMe, loginUrl, logout, type HealthStatus, type User } from './api/client'
 import CalendarPanel from './components/CalendarPanel'
 import ChatPanel from './components/ChatPanel'
+import Reminders from './components/Reminders'
+import SettingsDialog from './components/SettingsDialog'
 
 function StatusDot({ label, status }: { label: string; status: HealthStatus }) {
   return (
@@ -19,6 +21,7 @@ export default function App() {
   // undefined = still loading, null = signed out
   const [user, setUser] = useState<User | null | undefined>(undefined)
   const [calendarVersion, setCalendarVersion] = useState(0)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const authError = new URLSearchParams(window.location.search).get('auth_error')
 
   useEffect(() => {
@@ -42,6 +45,9 @@ export default function App() {
             <span className="account">
               {user.picture_url && <img src={user.picture_url} alt="" referrerPolicy="no-referrer" />}
               {user.name ?? user.email}
+              <button className="link" onClick={() => setSettingsOpen(true)}>
+                Preferences
+              </button>
               <button className="link" onClick={signOut}>
                 Sign out
               </button>
@@ -84,6 +90,9 @@ export default function App() {
           </aside>
         </main>
       )}
+
+      {user && <Reminders timeZone={user.timezone} />}
+      {user && settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </div>
   )
 }

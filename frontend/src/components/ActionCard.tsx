@@ -4,6 +4,7 @@ import {
   confirmAction,
   type Action,
   type ActionResult,
+  type Availability,
   type EventSummary,
 } from '../api/client'
 
@@ -26,6 +27,21 @@ function Conflicts({ items, tz }: { items: EventSummary[]; tz: string }) {
     <p className="warn small">
       Overlaps {items.map((c) => `“${c.summary}” (${when(tz, c.start, c.end)})`).join(', ')}
     </p>
+  )
+}
+
+function Guests({ availability }: { availability?: Record<string, Availability> }) {
+  const entries = Object.entries(availability ?? {})
+  if (entries.length === 0) return null
+  const label = { free: 'free', busy: 'busy', unknown: "calendar not shared" }
+  return (
+    <ul className="guests small">
+      {entries.map(([email, state]) => (
+        <li key={email} className={`guest-${state}`}>
+          <span className="dot" aria-hidden /> {email}: {label[state]}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -78,6 +94,7 @@ export default function ActionCard({
           {p.attendees.length > 0 && <p className="small muted">Invites {p.attendees.join(', ')}</p>}
           {p.location && <p className="small muted">{p.location}</p>}
           <Conflicts items={p.conflicts} tz={timeZone} />
+          <Guests availability={p.availability} />
         </>
       )}
 
@@ -96,6 +113,7 @@ export default function ActionCard({
           {p.changes.summary && <p className="small muted">Renamed from “{p.current.summary}”</p>}
           {p.changes.attendees && <p className="small muted">Guests: {p.changes.attendees.join(', ') || 'none'}</p>}
           {p.changes.start && <Conflicts items={p.conflicts} tz={timeZone} />}
+          <Guests availability={p.availability} />
         </>
       )}
 

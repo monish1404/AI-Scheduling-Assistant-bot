@@ -102,6 +102,9 @@ export interface EventSummary {
   location?: string
 }
 
+// A guest's calendar at the proposed time; "unknown" when it isn't shared with the user.
+export type Availability = 'free' | 'busy' | 'unknown'
+
 export type ActionPreview =
   | {
       kind: 'create'
@@ -111,6 +114,7 @@ export type ActionPreview =
       attendees: string[]
       location: string | null
       conflicts: EventSummary[]
+      availability?: Record<string, Availability>
     }
   | {
       kind: 'update'
@@ -118,6 +122,7 @@ export type ActionPreview =
       current: EventSummary
       changes: Partial<Pick<EventSummary, 'summary' | 'start' | 'end' | 'attendees' | 'location'>>
       conflicts: EventSummary[]
+      availability?: Record<string, Availability>
     }
   | ({ kind: 'delete'; event_id: string } & EventSummary)
 
@@ -173,3 +178,31 @@ export const confirmAction = (id: number) =>
 
 export const cancelAction = (id: number) =>
   request<ActionResult>(`/api/actions/${id}/cancel`, { method: 'POST' })
+
+export interface Preferences {
+  work_start: string // "HH:MM" or "HH:MM:SS"
+  work_end: string
+  work_days: number[] // Monday = 0 ... Sunday = 6
+  buffer_minutes: number
+  default_duration_minutes: number
+  reminder_minutes: number | null // null = no reminders before events
+}
+
+export const getPreferences = () => request<Preferences>('/api/preferences')
+
+export const savePreferences = (prefs: Preferences) =>
+  request<Preferences>('/api/preferences', { method: 'PUT', body: JSON.stringify(prefs) })
+
+export interface Reminder {
+  id: number
+  kind: 'event' | 'note'
+  text: string
+  remind_at: string
+  event_start: string | null
+  due: boolean
+}
+
+export const listReminders = () => request<Reminder[]>('/api/reminders')
+
+export const dismissReminder = (id: number) =>
+  request<void>(`/api/reminders/${id}/dismiss`, { method: 'POST' })

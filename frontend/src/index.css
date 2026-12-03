@@ -108,3 +108,40 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
 .action-buttons button.danger { background: var(--error); }
 .action-buttons button:disabled { opacity: 0.6; cursor: default; }
 .bubble.note { align-self: center; font-size: 0.85rem; color: var(--muted); background: none; padding: 2px 8px; }
+
+/* Milestone 5: guest availability, preferences dialog, reminder toasts */
+.guests { list-style: none; margin: 4px 0 0; padding: 0; }
+.guests .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; }
+.guest-free .dot { background: var(--ok); }
+.guest-busy { color: var(--warn); }
+.guest-busy .dot { background: var(--warn); }
+.guest-unknown { color: var(--muted); }
+.guest-unknown .dot { background: var(--border); }
+.link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+.settings { width: min(440px, calc(100vw - 32px)); border: 1px solid var(--border); border-radius: 12px;
+  padding: 20px; background: var(--panel); color: var(--text); }
+.settings::backdrop { background: rgb(0 0 0 / 0.35); }
+.settings h2 { margin: 0 0 4px; font-size: 1.1rem; }
+.settings form { display: flex; flex-direction: column; gap: 12px; }
+.settings p { margin: 0; }
+.settings fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.settings legend { font-size: 0.85rem; font-weight: 600; padding: 0 4px; }
+.settings .row { display: flex; gap: 12px; flex-wrap: wrap; }
+.settings input[type='time'], .settings select { padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg); color: inherit; font: inherit; }
+.settings .field { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.days-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+.days-picker label { border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px;
+  font-size: 0.85rem; cursor: pointer; }
+.days-picker label.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+.days-picker input { position: absolute; opacity: 0; pointer-events: none; }
+.days-picker label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px;
+  width: min(340px, calc(100vw - 32px)); z-index: 10; }
+.toast { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px;
+  background: var(--panel); border: 1px solid var(--accent); border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); }
+.toast p { margin: 2px 0 0; }
+.toast button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: transparent; color: inherit; cursor: pointer; }
