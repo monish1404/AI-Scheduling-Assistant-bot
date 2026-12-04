@@ -1,7 +1,7 @@
 # Production image: the React app is built once and served by FastAPI, so the browser,
 # the API, the session cookie and the Google OAuth redirect all share one origin.
-#   docker build -t smartschedule .
-#   docker run -p 8000:8000 --env-file backend/.env smartschedule
+#   docker build -t scheduling-assistant .
+#   docker run -p 8000:8000 --env-file backend/.env scheduling-assistant
 
 FROM node:22-alpine AS web
 WORKDIR /web

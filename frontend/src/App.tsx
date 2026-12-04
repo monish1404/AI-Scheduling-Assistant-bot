@@ -37,7 +37,7 @@ export default function App() {
   return (
     <div className="layout">
       <header className="topbar">
-        <h1>SmartSchedule AI</h1>
+        <h1>AI Scheduling Assistant</h1>
         <div className="statuses">
           <StatusDot label="API" status={health.api} />
           <StatusDot label="Database" status={health.db} />
@@ -61,7 +61,7 @@ export default function App() {
           <div className="pane">
             <h2>Plan your week by just asking</h2>
             <p className="muted">
-              Sign in with Google so SmartSchedule can read your calendar and add events for you.
+              Sign in with Google so the assistant can read your calendar and add events for you.
             </p>
             {authError && <p className="error">Google sign-in was cancelled ({authError}).</p>}
             <a className="button" href={loginUrl}>
