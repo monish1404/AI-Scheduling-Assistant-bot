@@ -1,4 +1,4 @@
-# SmartSchedule AI
+# AI Scheduling Assistant
 
 An AI scheduling assistant you talk to in plain English. Ask it to book, move or cancel meetings and set reminders; it understands the request, asks for anything missing, checks your Google Calendar for conflicts, and confirms before it changes anything.
 
@@ -40,7 +40,7 @@ React chat UI ──HTTPS──▶ FastAPI
 
 The app signs you in with Google and reads/writes your calendar, so it needs its own OAuth client.
 
-1. Open the [Google Cloud console](https://console.cloud.google.com/) and create a project (e.g. "SmartSchedule AI").
+1. Open the [Google Cloud console](https://console.cloud.google.com/) and create a project (e.g. "AI Scheduling Assistant").
 2. **APIs & Services > Library**: enable the **Google Calendar API**.
 3. **APIs & Services > OAuth consent screen** (Google Auth Platform): choose **External**, fill in the app name and your email. Under **Audience**, add your own Google account as a **test user**. Under **Data access**, add the scopes `openid`, `email`, `profile`, `.../auth/calendar.events` and `.../auth/calendar.readonly`.
 4. **APIs & Services > Credentials > Create credentials > OAuth client ID**: type **Web application**.

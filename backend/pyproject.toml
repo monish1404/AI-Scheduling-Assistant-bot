@@ -1,7 +1,7 @@
 [project]
-name = "smartschedule-backend"
+name = "scheduling-assistant-backend"
 version = "0.1.0"
-description = "SmartSchedule AI backend (FastAPI)"
+description = "AI Scheduling Assistant backend (FastAPI)"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",

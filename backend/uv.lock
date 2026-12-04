@@ -1186,7 +1186,7 @@ wheels = [
 ]
 
 [[package]]
-name = "smartschedule-backend"
+name = "scheduling-assistant-backend"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

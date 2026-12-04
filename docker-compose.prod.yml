@@ -6,12 +6,12 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: smartschedule
+      POSTGRES_USER: scheduler
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
-      POSTGRES_DB: smartschedule
+      POSTGRES_DB: scheduler
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U smartschedule"]
+      test: ["CMD-SHELL", "pg_isready -U scheduler"]
       interval: 5s
       retries: 10
     restart: unless-stopped
@@ -20,7 +20,7 @@ services:
     build: .
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://smartschedule:${POSTGRES_PASSWORD:-change-me}@db:5432/smartschedule
+      DATABASE_URL: postgresql+asyncpg://scheduler:${POSTGRES_PASSWORD:-change-me}@db:5432/scheduler
     ports: ["8000:8000"]
     depends_on:
       db: { condition: service_healthy }

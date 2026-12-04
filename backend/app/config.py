@@ -9,11 +9,9 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    app_name: str = "SmartSchedule AI"
+    app_name: str = "AI Scheduling Assistant"
     environment: str = "development"
-    database_url: str = (
-        "postgresql+asyncpg://smartschedule:smartschedule@localhost:5432/smartschedule"
-    )
+    database_url: str = "postgresql+asyncpg://scheduler:scheduler@localhost:5432/scheduler"
     cors_origins: list[str] = ["http://localhost:5173"]
 
     # Where the browser reaches the app. In dev the Vite server proxies /api to FastAPI,

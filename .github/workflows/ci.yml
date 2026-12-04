@@ -13,12 +13,12 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: smartschedule
-          POSTGRES_PASSWORD: smartschedule
-          POSTGRES_DB: smartschedule
+          POSTGRES_USER: scheduler
+          POSTGRES_PASSWORD: scheduler
+          POSTGRES_DB: scheduler
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U smartschedule" --health-interval 5s --health-retries 10
+          --health-cmd "pg_isready -U scheduler" --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -28,7 +28,7 @@ jobs:
       - run: uv run pytest -q
       - name: Migrations apply to Postgres
         env:
-          DATABASE_URL: postgresql+asyncpg://smartschedule:smartschedule@localhost:5432/smartschedule
+          DATABASE_URL: postgresql+asyncpg://scheduler:scheduler@localhost:5432/scheduler
         run: uv run alembic upgrade head
 
   frontend:
@@ -51,23 +51,23 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: smartschedule
-          POSTGRES_PASSWORD: smartschedule
-          POSTGRES_DB: smartschedule
+          POSTGRES_USER: scheduler
+          POSTGRES_PASSWORD: scheduler
+          POSTGRES_DB: scheduler
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U smartschedule" --health-interval 5s --health-retries 10
+          --health-cmd "pg_isready -U scheduler" --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - name: Production image builds
-        run: docker build -t smartschedule .
+        run: docker build -t scheduling-assistant .
       - name: Image migrates the database and serves the app and API
         run: |
           docker run -d --name app --network host \
-            -e DATABASE_URL=postgres://smartschedule:smartschedule@localhost:5432/smartschedule \
+            -e DATABASE_URL=postgres://scheduler:scheduler@localhost:5432/scheduler \
             -e SESSION_SECRET=ci-smoke-secret \
             -e TOKEN_ENCRYPTION_KEY=$(python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())") \
-            smartschedule
+            scheduling-assistant
           for i in $(seq 1 40); do curl -sf localhost:8000/api/health/db && break; sleep 1; done
           curl -sf localhost:8000/api/health/db
           curl -sf localhost:8000/ | grep -q '<div id="root">'
