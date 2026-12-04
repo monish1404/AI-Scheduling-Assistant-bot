@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import auth, calendar, chat, health, preferences, reminders
+from app.api import auth, calendar, chat, health, preferences, reminders, slack
 from app.config import get_settings
 from app.db import SessionLocal
 from app.security import get_cipher
@@ -20,16 +21,56 @@ from app.services.reminders import reminder_loop
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    task = None
+    tasks: list[asyncio.Task] = []
     if settings.reminder_sync_seconds > 0 and settings.token_encryption_key:
-        task = asyncio.create_task(
-            reminder_loop(SessionLocal, settings, get_cipher(), settings.reminder_sync_seconds)
+        tasks.append(
+            asyncio.create_task(
+                reminder_loop(SessionLocal, settings, get_cipher(), settings.reminder_sync_seconds)
+            )
         )
-    yield
-    if task is not None:
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+    async with contextlib.AsyncExitStack() as stack:
+        if settings.slack_enabled:
+            try:
+                await start_slack(app, settings, stack, tasks)
+            except Exception:  # a Slack problem shouldn't take the web app down
+                logging.getLogger(__name__).exception("Slack bot failed to start")
+        yield
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
+async def start_slack(app: FastAPI, settings, stack: contextlib.AsyncExitStack, tasks) -> None:
+    """Run the Slack bot inside this process (see README, "Slack bot")."""
+    import httpx
+
+    from app.deps import get_anthropic
+    from app.slack import wiring
+
+    http = await stack.enter_async_context(httpx.AsyncClient(timeout=15))
+    bolt_app, bot = wiring.build(settings, get_anthropic(settings), http)
+    if settings.slack_app_token:
+        from slack_bolt.adapter.socket_mode.aiohttp import AsyncSocketModeHandler
+
+        handler = AsyncSocketModeHandler(bolt_app, settings.slack_app_token)
+
+        async def socket_mode() -> None:
+            # In the background: the web app starts even if Slack is slow or unreachable,
+            # and the client keeps reconnecting on its own.
+            try:
+                await handler.connect_async()
+                await asyncio.Event().wait()
+            finally:
+                await handler.close_async()
+
+        tasks.append(asyncio.create_task(socket_mode()))
+    else:
+        from slack_bolt.adapter.fastapi.async_handler import AsyncSlackRequestHandler
+
+        app.state.slack_handler = AsyncSlackRequestHandler(bolt_app)
+    tasks.append(asyncio.create_task(wiring.reminder_loop(bot)))
 
 
 def create_app() -> FastAPI:
@@ -53,7 +94,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for module in (health, auth, calendar, chat, preferences, reminders):
+    for module in (health, auth, calendar, chat, preferences, reminders, slack):
         app.include_router(module.router, prefix="/api")
     if settings.static_dir:
         serve_frontend(app, Path(settings.static_dir))

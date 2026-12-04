@@ -22,7 +22,9 @@ export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
   const [calendarVersion, setCalendarVersion] = useState(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const authError = new URLSearchParams(window.location.search).get('auth_error')
+  const params = new URLSearchParams(window.location.search)
+  const authError = params.get('auth_error')
+  const [slackConnected, setSlackConnected] = useState(params.get('slack') === 'connected')
 
   useEffect(() => {
     checkHealth().then(setHealth)
@@ -55,6 +57,15 @@ export default function App() {
           )}
         </div>
       </header>
+
+      {slackConnected && user && (
+        <div className="banner" role="status">
+          Slack is connected. Send the bot a direct message to manage your calendar from Slack.
+          <button className="link" onClick={() => setSlackConnected(false)}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {user === null ? (
         <main className="signin">

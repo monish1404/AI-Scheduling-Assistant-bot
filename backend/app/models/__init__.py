@@ -2,6 +2,7 @@ from app.models.action import PendingAction
 from app.models.conversation import Conversation, Message
 from app.models.preferences import Preferences
 from app.models.reminder import Reminder
+from app.models.slack import SlackLink
 from app.models.user import OAuthToken, User
 
 __all__ = [
@@ -11,5 +12,6 @@ __all__ = [
     "PendingAction",
     "Preferences",
     "Reminder",
+    "SlackLink",
     "User",
 ]

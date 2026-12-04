@@ -22,3 +22,5 @@ class Reminder(Base):
     event_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When it was sent to the user's Slack DM (only for users who connected Slack).
+    slack_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

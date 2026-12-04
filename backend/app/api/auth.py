@@ -5,11 +5,13 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from app.api.slack import save_link
 from app.db import SessionDep
 from app.deps import CipherDep, CurrentUser, HttpDep, SettingsDep
 from app.models import OAuthToken, User
 from app.services import google_oauth
 from app.services.google_calendar import CalendarError, GoogleCalendarClient
+from app.slack.links import SlackIdentity
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -91,8 +93,13 @@ async def google_callback(
         user.timezone = tz
         await session.commit()
 
+    slack_link = request.session.get("slack_link")
     request.session.clear()
     request.session["user_id"] = user.id
+    if slack_link:
+        # Signed in from the "Connect Google Calendar" button in Slack.
+        await save_link(session, user, SlackIdentity(*slack_link))
+        return RedirectResponse(f"{home}/?slack=connected")
     return RedirectResponse(f"{home}/")
 
 
