@@ -4,7 +4,7 @@ An AI scheduling assistant you talk to in plain English. Ask it to book, move or
 
 ![Chat with a confirmation card showing each guest's availability](docs/demo-chat.png)
 
-Inspired by Siraj Raval's [AI for Scheduling](https://www.youtube.com/watch?v=nvLJq4GnCg4) (a 2017 Slack bot built on API.AI). This version replaces hand-built intents with Claude tool calling and runs as a full-stack web app.
+Inspired by Siraj Raval's [AI for Scheduling](https://www.youtube.com/watch?v=nvLJq4GnCg4) (a 2017 Slack bot built on API.AI). This version replaces hand-built intents with Claude tool calling and runs as a full-stack web app, with an optional Slack bot.
 
 ## Stack
 
@@ -14,17 +14,19 @@ Inspired by Siraj Raval's [AI for Scheduling](https://www.youtube.com/watch?v=nv
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic |
 | Database | PostgreSQL 16 |
 | AI | Claude API (tool use, structured extraction) |
-| Integrations | Google Calendar API (OAuth 2.0) |
+| Integrations | Google Calendar API (OAuth 2.0), Slack (optional bot) |
 
 ## Architecture
 
 ```
 React chat UI ──HTTPS──▶ FastAPI
+Slack DMs ──Socket Mode──▶  │
                           ├─ Chat agent (Claude tool-use loop, conversation state) ──▶ Claude API
                           ├─ Scheduling service (free/busy, ranking, conflicts)  ──▶ Google Calendar API
-                          └─ Reminder sync (background task, every 60 s) ──▶ Google Calendar API
+                          ├─ Reminder sync (background task, every 60 s) ──▶ Google Calendar API
+                          └─ Slack bot (optional: same agent, buttons, reminder DMs)
                           ▼
-                       PostgreSQL (users, tokens, preferences, conversations, messages, actions, reminders)
+                       PostgreSQL (users, tokens, preferences, conversations, messages, actions, reminders, slack_links)
 ```
 
 ## Roadmap
@@ -78,6 +80,22 @@ For running the backend directly on your machine (not in Docker), `ant auth logi
 - **`prompts.py`**: the system prompt. It tells Claude to resolve relative dates and vague times ("Tuesday afternoon") against a context line sent with each message (current time, the user's time zone and their scheduling preferences), fill in defaults (their default meeting length, a title from the request), and ask one question at a time only for what's really missing.
 
 **Claude never writes to the calendar on its own.** `create_event`, `update_event` and `delete_event` only *propose*: the input is validated, a preview is built (including conflicts with existing events, and keeping an event's length when it's moved), and the proposal is stored as a `pending_action`. The chat shows it as a card; the change runs only when the user presses Confirm (`POST /api/actions/{id}/confirm`). A newer draft replaces an unanswered one, and a note like `[Action 3 confirmed by the user: ...]` is appended to the conversation so Claude knows what happened.
+
+## Slack bot (optional)
+
+You can also use the assistant from Slack: DM the bot, and it replies with the same agent, the same confirmation cards (as **Book it** / **Cancel** buttons) and the same conversation history as the web app. Due reminders arrive as Slack DMs too. The web app still has to run, because Slack users connect their Google account through it.
+
+**Set up (about 5 minutes, free on any Slack plan):**
+
+1. Go to [api.slack.com/apps](https://api.slack.com/apps) > **Create New App** > **From an app manifest**, pick your workspace, and paste [`slack-app-manifest.yml`](slack-app-manifest.yml).
+2. **Basic Information** > **App-Level Tokens** > **Generate Token** with the `connections:write` scope. Copy it (`xapp-...`) into `SLACK_APP_TOKEN`.
+3. **Install App** > **Install to Workspace**, then copy the **Bot User OAuth Token** (`xoxb-...`) into `SLACK_BOT_TOKEN`.
+4. Restart the backend. It connects to Slack with **Socket Mode**, so it works on your own computer without a public URL.
+5. In Slack, open the app (under **Apps**) and send it a message. The first time, it replies with a **Connect Google Calendar** button; sign in with Google and you're set.
+
+Say **new** to start a fresh conversation, or **help** for examples. In channels it only answers mentions with a pointer to DMs, so your calendar stays private.
+
+*HTTP mode instead of Socket Mode:* leave `SLACK_APP_TOKEN` empty, set `SLACK_SIGNING_SECRET` (Basic Information > App Credentials), turn off Socket Mode in the Slack app, and set both **Event Subscriptions** and **Interactivity** request URLs to `https://YOUR-DOMAIN/api/slack/events`. With several API workers, run Socket Mode in only one.
 
 ## Smart scheduling and reminders
 
@@ -137,6 +155,8 @@ npm run dev
 | POST | `/api/actions/{id}/confirm` | Carries out a proposed change |
 | POST | `/api/actions/{id}/cancel` | Discards a proposed change |
 | GET, PUT | `/api/preferences` | Your scheduling preferences |
+| GET | `/api/slack/link?t=` | Opened from Slack's "Connect Google Calendar" button; links the Slack user |
+| POST | `/api/slack/events` | Slack events and button clicks (HTTP mode only) |
 | GET | `/api/reminders` | Reminders not yet dismissed; `due` ones should show now |
 | POST | `/api/reminders/{id}/dismiss` | Dismisses a reminder |
 
@@ -189,6 +209,7 @@ Put a TLS proxy (Caddy, nginx or a cloud load balancer) in front of port 8000. R
 backend/
   app/
     agent/      # Claude tool-use loop, tools, system prompt
+    slack/      # Slack bot: DMs, buttons, reminders, account linking
     api/        # FastAPI routers (health, auth, calendar, chat, preferences, reminders)
     models/     # SQLAlchemy models (users, tokens, preferences, conversations, messages,
                 #   pending_actions, reminders)
@@ -210,4 +231,5 @@ docker-compose.yml       # local development (db, backend, Vite)
 docker-compose.prod.yml  # production image + Postgres on one server
 Dockerfile               # production image (frontend built into the backend)
 render.yaml              # Render Blueprint
+slack-app-manifest.yml   # Slack app setup (paste into api.slack.com/apps)
 ```

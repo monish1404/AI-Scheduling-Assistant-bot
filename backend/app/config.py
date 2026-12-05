@@ -38,6 +38,17 @@ class Settings(BaseSettings):
     # (tests do this; with several API workers, run it in only one of them).
     reminder_sync_seconds: int = 60
 
+    # Slack bot (optional). Bot token (xoxb-) plus either an app-level token (xapp-) for
+    # Socket Mode, which needs no public URL, or the signing secret for HTTP events at
+    # /api/slack/events.
+    slack_bot_token: str = ""
+    slack_app_token: str = ""
+    slack_signing_secret: str = ""
+
+    @property
+    def slack_enabled(self) -> bool:
+        return bool(self.slack_bot_token and (self.slack_app_token or self.slack_signing_secret))
+
     # Built React app to serve (the production Docker image sets this). Empty in dev,
     # where Vite serves the frontend.
     static_dir: str = ""

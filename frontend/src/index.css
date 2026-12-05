@@ -145,3 +145,7 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
 .toast p { margin: 2px 0 0; }
 .toast button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
   background: transparent; color: inherit; cursor: pointer; }
+
+/* Slack connected notice */
+.banner { margin: 12px 24px 0; padding: 10px 14px; border: 1px solid var(--ok); border-radius: 10px;
+  display: flex; justify-content: space-between; gap: 12px; align-items: center; background: var(--panel); }

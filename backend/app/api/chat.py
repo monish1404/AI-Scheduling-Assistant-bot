@@ -126,7 +126,7 @@ def _claude_error(exc: anthropic.APIError) -> ChatError:
     return ChatError(502, "Could not reach the Claude API")
 
 
-async def _run_chat(
+async def run_chat(
     body: ChatIn,
     user: Any,
     session: AsyncSession,
@@ -233,7 +233,7 @@ async def chat(
     client: ClaudeDep,
 ) -> ChatOut:
     try:
-        async for event in _run_chat(body, user, session, calendar, settings, client):
+        async for event in run_chat(body, user, session, calendar, settings, client):
             if event["type"] == "done":
                 return event["result"]
     except ChatError as exc:
@@ -262,7 +262,7 @@ async def chat_stream(
 
     async def events() -> AsyncIterator[str]:
         try:
-            async for event in _run_chat(body, user, session, calendar, settings, client):
+            async for event in run_chat(body, user, session, calendar, settings, client):
                 if event["type"] == "done":
                     yield _sse("done", event["result"].model_dump(mode="json"))
                 else:
@@ -282,21 +282,30 @@ async def chat_stream(
 # ---- Confirm / cancel ------------------------------------------------------------------
 
 
-async def _pending_action(session: AsyncSession, user_id: int, action_id: int) -> PendingAction:
-    action = await session.get(PendingAction, action_id)
-    if action is None or action.user_id != user_id:
-        raise HTTPException(404, "Action not found")
-    if action.status != "pending":
-        raise HTTPException(409, f"This action is already {action.status}")
-    return action
-
-
-@router.post("/actions/{action_id}/confirm")
-async def confirm_action(
-    action_id: int, user: CurrentUser, session: SessionDep, calendar: CalendarDep
+async def resolve_action(
+    session: AsyncSession, user: Any, calendar: Any, action_id: int, confirm: bool
 ) -> ActionResultOut:
-    action = await _pending_action(session, user.id, action_id)
+    """Confirm (carry out) or cancel a proposed change. Shared by the web app and Slack.
+
+    Raises ChatError 404 if it isn't the user's, 409 if it was already answered.
+    """
+    action = await session.get(PendingAction, action_id)
+    if action is None or action.user_id != user.id:
+        raise ChatError(404, "Action not found")
+    if action.status != "pending":
+        raise ChatError(409, f"This action is already {action.status}")
     conv = await _own_conversation(session, user.id, action.conversation_id)
+
+    if not confirm:
+        action.status, action.resolved_at = "cancelled", datetime.now(UTC)
+        await _append_turn(session, conv, "user", f"[Action {action.id} cancelled by the user.]")
+        await session.commit()
+        return ActionResultOut(
+            action=to_action_out(action),
+            message="Cancelled. Nothing changed.",
+            calendar_changed=False,
+        )
+
     tools = CalendarTools(calendar, user.timezone, own_email=user.email)
     try:
         outcome = await tools.execute(action.tool, action.input)
@@ -321,16 +330,22 @@ async def confirm_action(
     )
 
 
+@router.post("/actions/{action_id}/confirm")
+async def confirm_action(
+    action_id: int, user: CurrentUser, session: SessionDep, calendar: CalendarDep
+) -> ActionResultOut:
+    try:
+        return await resolve_action(session, user, calendar, action_id, confirm=True)
+    except ChatError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+
+
 @router.post("/actions/{action_id}/cancel")
 async def cancel_action(action_id: int, user: CurrentUser, session: SessionDep) -> ActionResultOut:
-    action = await _pending_action(session, user.id, action_id)
-    conv = await _own_conversation(session, user.id, action.conversation_id)
-    action.status, action.resolved_at = "cancelled", datetime.now(UTC)
-    await _append_turn(session, conv, "user", f"[Action {action.id} cancelled by the user.]")
-    await session.commit()
-    return ActionResultOut(
-        action=to_action_out(action), message="Cancelled. Nothing changed.", calendar_changed=False
-    )
+    try:
+        return await resolve_action(session, user, None, action_id, confirm=False)
+    except ChatError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
 
 
 # ---- History ---------------------------------------------------------------------------
