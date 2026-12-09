@@ -37,7 +37,7 @@ def when(tz: str, start: str | None, end: str | None = None) -> str:
 
 def _conflicts(items: list[dict[str, Any]], tz: str) -> str:
     if not items:
-        return "No conflicts"
+        return "No conflicts on your calendar"
     joined = ", ".join(
         f"“{c['summary']}” ({when(tz, c.get('start'), c.get('end'))})" for c in items
     )

@@ -140,7 +140,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "description": (
             "Propose a new event on the user's primary calendar. Nothing is written yet: the "
             "app shows the user a confirmation card (with any conflicts) and creates the "
-            "event, emailing invitations to attendees, only if they press Confirm. Call it "
+            "event, emailing invitations to attendees, only if they press 'Book it'. Call it "
             "as soon as you know the title, day and time."
         ),
         "input_schema": {

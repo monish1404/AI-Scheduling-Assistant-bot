@@ -233,5 +233,7 @@ def _reminder_detail(reminder: Reminder, user: User, now: datetime) -> str:
         minutes = round((start - now).total_seconds() / 60)
         clock = start.astimezone(zone).strftime("%I:%M %p").lstrip("0")
         return f"Starts in {minutes} min ({clock})" if minutes > 0 else f"Started at {clock}"
+    if reminder.kind == "notice":
+        return "Calendar update"
     at = aware(reminder.remind_at).astimezone(zone).strftime("%I:%M %p").lstrip("0")
     return f"Reminder for {at}"

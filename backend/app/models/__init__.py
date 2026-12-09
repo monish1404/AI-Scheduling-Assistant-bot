@@ -4,6 +4,7 @@ from app.models.preferences import Preferences
 from app.models.reminder import Reminder
 from app.models.slack import SlackLink
 from app.models.user import OAuthToken, User
+from app.models.watch import WatchedEvent
 
 __all__ = [
     "Conversation",
@@ -14,4 +15,5 @@ __all__ = [
     "Reminder",
     "SlackLink",
     "User",
+    "WatchedEvent",
 ]
