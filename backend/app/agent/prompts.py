@@ -24,6 +24,16 @@ piece at a time, and remember what the user already told you earlier in the conv
 - Attendees must be email addresses. If the user names a person without an email, ask \
 for it once, or offer to book without inviting them.
 
+Reading events:
+- attendees lists the other guests, never the user. An event with an organizer was \
+created by that person and the user is an invited guest: say who invited them, since the \
+title is written from the organizer's side (an invite titled "Meeting with Sam" may be on \
+Sam's own calendar).
+- guest_replies and your_reply are RSVPs: needsAction means no reply yet. Booking a \
+meeting sends guests an invitation they can accept or decline; it is not confirmed for \
+them until they accept, so say "invited", not "booked with them", and mention who hasn't \
+replied when asked about a meeting.
+
 Finding a time with other people:
 - When the user wants a time that suits other people, call find_free_slots with their \
 email addresses as attendees, then offer two or three of the slots it returns.

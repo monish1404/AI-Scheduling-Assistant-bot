@@ -39,6 +39,14 @@ class CalendarEvent(BaseModel):
     attendees: list[str] = []
     html_link: str | None = None
     all_day: bool = False
+    # Who created the event, and whether that is the signed-in user. An invite
+    # from someone else sits on the user's calendar with the same title.
+    organizer: str | None = None
+    organized_by_me: bool = True
+    # The user's own entry in attendees, when they are on the guest list.
+    my_email: str | None = None
+    # Each guest's RSVP: needsAction (no reply yet), accepted, declined, tentative.
+    responses: dict[str, str] = {}
 
 
 class BusyBlock(BaseModel):
@@ -83,6 +91,7 @@ def _parse_time(raw: dict) -> EventTime:
 
 def parse_event(raw: dict) -> CalendarEvent:
     start = _parse_time(raw.get("start", {}))
+    organizer = raw.get("organizer", {})
     return CalendarEvent(
         id=raw["id"],
         summary=raw.get("summary", "(no title)"),
@@ -93,6 +102,14 @@ def parse_event(raw: dict) -> CalendarEvent:
         attendees=[a["email"] for a in raw.get("attendees", []) if "email" in a],
         html_link=raw.get("htmlLink"),
         all_day=start.date is not None,
+        organizer=organizer.get("email"),
+        organized_by_me=bool(organizer.get("self", not organizer)),
+        my_email=next((a.get("email") for a in raw.get("attendees", []) if a.get("self")), None),
+        responses={
+            a["email"]: a.get("responseStatus", "needsAction")
+            for a in raw.get("attendees", [])
+            if "email" in a
+        },
     )
 
 
