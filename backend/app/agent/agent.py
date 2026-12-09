@@ -23,6 +23,11 @@ log = logging.getLogger(__name__)
 # Server-side refusal fallback: if a safety classifier declines, the API retries on a
 # suitable model inside the same call instead of returning an empty refusal.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# A thinking block is only valid while everything sent before it (system prompt,
+# tools, earlier messages) is unchanged. Saved conversations outlive a deploy that
+# edits the prompt or a tool, so drop such stale blocks instead of failing with a 400.
+THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
+THINKING = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
 
 
 class MessagesClient(Protocol):
@@ -123,8 +128,9 @@ class SchedulingAgent:
                 system=SYSTEM_PROMPT,
                 tools=TOOL_DEFINITIONS,
                 messages=history + new,
+                thinking=THINKING,
                 output_config={"effort": self.effort},
-                betas=[FALLBACK_BETA],
+                betas=[FALLBACK_BETA, THINKING_BINDING_BETA],
                 fallbacks="default",
                 # Cache the stable prefix (tools + system + earlier turns) between calls.
                 cache_control={"type": "ephemeral"},

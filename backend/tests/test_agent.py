@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import httpx
 import respx
 
-from app.agent.agent import FALLBACK_BETA, SchedulingAgent
+from app.agent.agent import FALLBACK_BETA, THINKING_BINDING_BETA, SchedulingAgent
 from app.agent.tools import CalendarTools
 from app.services.google_calendar import API
 from tests.fake_claude import FakeClaude, text, tool_use
@@ -50,7 +50,10 @@ async def test_plain_reply_and_request_shape():
     assert result.reply == "Who should I invite?"
     assert result.tool_calls == [] and not result.calendar_changed
     call = fake.calls[0]
-    assert call["betas"] == [FALLBACK_BETA] and call["fallbacks"] == "default"
+    assert call["betas"] == [FALLBACK_BETA, THINKING_BINDING_BETA]
+    assert call["fallbacks"] == "default"
+    # Saved chats outlive prompt changes: stale thinking is dropped, not a 400.
+    assert call["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"}
     assert {t["name"] for t in call["tools"]} >= {"list_events", "create_event"}
     first = call["messages"][0]["content"]
     assert first[0]["text"].startswith("[Context: it is Monday 2026-12-07 10:00")
