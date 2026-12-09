@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -17,6 +18,8 @@ from app.deps import CalendarDep, CurrentUser, SettingsDep, get_anthropic
 from app.models import Conversation, Message, PendingAction
 from app.services.preferences import load_preferences
 from app.services.reminders import DbAssistantStore
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat"])
 
@@ -116,13 +119,26 @@ class ChatError(Exception):
         self.detail = detail
 
 
+def _api_message(exc: anthropic.APIStatusError) -> str:
+    """Claude's own explanation, e.g. "Your credit balance is too low ..."."""
+    body = exc.body if isinstance(exc.body, dict) else {}
+    error = body.get("error") if isinstance(body.get("error"), dict) else {}
+    return str(error.get("message") or body.get("message") or "no details")[:300]
+
+
 def _claude_error(exc: anthropic.APIError) -> ChatError:
     if isinstance(exc, anthropic.AuthenticationError):
         return ChatError(503, "Claude API key is missing or invalid")
     if isinstance(exc, anthropic.RateLimitError):
         return ChatError(429, "Claude is rate limited; try again shortly")
     if isinstance(exc, anthropic.APIStatusError):
-        return ChatError(502, f"Claude API error ({exc.status_code})")
+        detail = _api_message(exc)
+        log.warning("Claude API error %s: %s", exc.status_code, detail)
+        if "credit balance" in detail.lower():
+            return ChatError(
+                402, "Your Claude credit has run out. Add credit at console.anthropic.com."
+            )
+        return ChatError(502, f"Claude API error ({exc.status_code}): {detail}")
     return ChatError(502, "Could not reach the Claude API")
 
 

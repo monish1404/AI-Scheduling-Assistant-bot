@@ -6,6 +6,7 @@ import anthropic
 import httpx
 import respx
 
+from app.api.chat import _claude_error
 from app.deps import get_anthropic
 from app.main import app
 from tests.fake_claude import FakeClaude, text, tool_use
@@ -106,3 +107,22 @@ async def test_stream_unknown_conversation_is_404(client):
     await sign_in(client)
     resp = await client.post("/api/chat/stream", json={"message": "hi", "conversation_id": 42})
     assert resp.status_code == 404
+
+
+def _status_error(status: int, message: str) -> anthropic.APIStatusError:
+    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    response = httpx.Response(status, request=request)
+    body = {"type": "error", "error": {"type": "invalid_request_error", "message": message}}
+    return anthropic.BadRequestError(message, response=response, body=body)
+
+
+def test_claude_error_includes_claudes_reason():
+    err = _claude_error(_status_error(400, "messages: roles must alternate"))
+    assert err.status_code == 502
+    assert "roles must alternate" in err.detail
+
+
+def test_claude_error_explains_an_empty_credit_balance():
+    err = _claude_error(_status_error(400, "Your credit balance is too low to access the API."))
+    assert err.status_code == 402
+    assert "credit" in err.detail
