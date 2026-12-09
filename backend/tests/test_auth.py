@@ -1,10 +1,12 @@
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import respx
 from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.models import OAuthToken
+from app.services.google_calendar import API
 from tests.google_fakes import mock_google, sign_in
 
 
@@ -44,6 +46,21 @@ async def test_full_sign_in_creates_user_and_encrypts_tokens(client):
         token = await s.scalar(select(OAuthToken))
     assert token.access_token_enc != "access-1"  # stored encrypted
     assert token.refresh_token_enc and "refresh-1" not in token.refresh_token_enc
+
+
+@respx.mock
+async def test_time_zone_falls_back_to_calendar_when_settings_are_denied(client):
+    # Google's consent screen lets people untick calendar.readonly, which the
+    # settings endpoint needs. The primary calendar still reports its zone.
+    mock_google(respx.mock)
+    respx.mock.get(f"{API}/users/me/settings/timezone").mock(
+        return_value=httpx.Response(403, json={"error": {"code": 403}})
+    )
+    respx.mock.get(f"{API}/calendars/primary/events").mock(
+        return_value=httpx.Response(200, json={"timeZone": "Asia/Kolkata", "items": []})
+    )
+    await sign_in(client)
+    assert (await client.get("/api/auth/me")).json()["timezone"] == "Asia/Kolkata"
 
 
 @respx.mock

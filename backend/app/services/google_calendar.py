@@ -1,5 +1,6 @@
 """Thin async client for the Google Calendar v3 REST API."""
 
+import logging
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
@@ -11,6 +12,8 @@ from app.config import Settings
 from app.models import User
 from app.security import TokenCipher
 from app.services import google_oauth
+
+log = logging.getLogger(__name__)
 
 API = "https://www.googleapis.com/calendar/v3"
 # Refresh a little early so a token never expires mid-request.
@@ -176,8 +179,21 @@ class GoogleCalendarClient:
         return parse_event(data)
 
     async def get_timezone(self) -> str | None:
-        data = await self._request("GET", "/users/me/settings/timezone")
-        return data.get("value")
+        """The user's calendar time zone, e.g. "America/New_York".
+
+        The settings endpoint needs the calendar.readonly scope, which Google's
+        consent screen lets people untick. The primary calendar's event list
+        also reports its time zone and only needs calendar.events, so fall
+        back to that.
+        """
+        try:
+            data = await self._request("GET", "/users/me/settings/timezone")
+            if data.get("value"):
+                return data["value"]
+        except CalendarError as exc:
+            log.warning("calendar settings time zone unavailable: %s", exc)
+        data = await self._request("GET", "/calendars/primary/events", params={"maxResults": 1})
+        return data.get("timeZone")
 
     async def update_event(self, event_id: str, patch: EventPatch) -> CalendarEvent:
         tz = patch.time_zone or self.user.timezone
