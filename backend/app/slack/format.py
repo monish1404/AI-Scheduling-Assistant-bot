@@ -141,11 +141,13 @@ def connect_blocks(url: str) -> list[dict]:
     ]
 
 
-def reminder_blocks(reminder_id: int, text: str, detail: str) -> list[dict]:
+def reminder_blocks(
+    reminder_id: int, text: str, detail: str, icon: str = ":alarm_clock:"
+) -> list[dict]:
     return [
         {
             "type": "section",
-            "text": {"type": "mrkdwn", "text": f":alarm_clock: *{text}*\n{detail}"},
+            "text": {"type": "mrkdwn", "text": f"{icon} *{text}*\n{detail}"},
         },
         {
             "type": "actions",
