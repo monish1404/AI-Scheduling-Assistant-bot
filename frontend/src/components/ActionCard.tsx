@@ -22,7 +22,7 @@ function when(tz: string, start?: string, end?: string): string {
 }
 
 function Conflicts({ items, tz }: { items: EventSummary[]; tz: string }) {
-  if (items.length === 0) return <p className="ok small">No conflicts</p>
+  if (items.length === 0) return <p className="ok small">No conflicts on your calendar</p>
   return (
     <p className="warn small">
       Overlaps {items.map((c) => `“${c.summary}” (${when(tz, c.start, c.end)})`).join(', ')}

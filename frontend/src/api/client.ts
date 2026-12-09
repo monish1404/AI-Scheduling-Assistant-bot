@@ -25,6 +25,11 @@ export interface CalendarEvent {
   attendees: string[]
   html_link: string | null
   all_day: boolean
+  organizer: string | null
+  organized_by_me: boolean
+  my_email: string | null
+  // Guest email -> needsAction | accepted | declined | tentative
+  responses: Record<string, string>
 }
 
 export interface NewEvent {
@@ -250,7 +255,7 @@ export const savePreferences = (prefs: Preferences) =>
 
 export interface Reminder {
   id: number
-  kind: 'event' | 'note'
+  kind: 'event' | 'note' | 'notice'
   text: string
   remind_at: string
   event_start: string | null

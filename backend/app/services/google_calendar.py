@@ -50,6 +50,8 @@ class CalendarEvent(BaseModel):
     my_email: str | None = None
     # Each guest's RSVP: needsAction (no reply yet), accepted, declined, tentative.
     responses: dict[str, str] = {}
+    # Google keeps cancelled events readable by id, with status "cancelled".
+    cancelled: bool = False
 
 
 class BusyBlock(BaseModel):
@@ -108,6 +110,7 @@ def parse_event(raw: dict) -> CalendarEvent:
         organizer=organizer.get("email"),
         organized_by_me=bool(organizer.get("self", not organizer)),
         my_email=next((a.get("email") for a in raw.get("attendees", []) if a.get("self")), None),
+        cancelled=raw.get("status") == "cancelled",
         responses={
             a["email"]: a.get("responseStatus", "needsAction")
             for a in raw.get("attendees", [])

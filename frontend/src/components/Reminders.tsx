@@ -78,5 +78,6 @@ function describe(r: Reminder, tz: string): string {
     if (mins > 0) return `Starts in ${mins} min (${time(r.event_start)})`
     return `Started at ${time(r.event_start)}`
   }
+  if (r.kind === 'notice') return 'Calendar update'
   return `Reminder for ${time(r.remind_at)}`
 }

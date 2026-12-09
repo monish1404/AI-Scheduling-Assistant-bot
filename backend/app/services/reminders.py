@@ -15,6 +15,7 @@ from app.config import Settings
 from app.models import OAuthToken, Reminder, User
 from app.security import TokenCipher
 from app.services.google_calendar import CalendarError, GoogleCalendarClient
+from app.services.meeting_watch import watch_meetings
 from app.services.preferences import PreferencesData, load_preferences, save_preferences
 
 log = logging.getLogger(__name__)
@@ -148,7 +149,8 @@ async def run_sync_once(
     cipher: TokenCipher,
     now: datetime | None = None,
 ) -> int:
-    """One pass over every user with a connected calendar. Errors skip that user."""
+    """One pass over every user with a connected calendar: event reminders, then the
+    meeting watch (declines, missing replies, moves). Errors skip that user."""
     now = now or datetime.now(UTC)
     created = 0
     async with session_factory() as session:
@@ -164,6 +166,12 @@ async def run_sync_once(
                 created += await sync_event_reminders(session, user, calendar, now)
             except (CalendarError, httpx.HTTPError) as exc:
                 log.warning("reminder sync failed for user %s: %s", user_id, exc)
+                continue
+            try:
+                created += len(await watch_meetings(session, user, calendar, now))
+            except (CalendarError, httpx.HTTPError) as exc:
+                await session.rollback()
+                log.warning("meeting watch failed for user %s: %s", user_id, exc)
     return created
 
 

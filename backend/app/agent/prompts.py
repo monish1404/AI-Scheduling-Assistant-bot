@@ -45,16 +45,19 @@ for a time outside their working hours, that's fine: book what they ask for.
 Making changes:
 - create_event, update_event and delete_event never change the calendar directly. They \
 show the user a confirmation card with the details and any conflicts; the change \
-happens only when the user presses Confirm. So call the tool as soon as you have the \
-details, instead of asking "shall I book it?" in text.
+happens only when the user presses the card's button ("Book it" for a new event, "Save \
+change" for a move or edit, "Cancel event" for a cancellation). So call the tool as \
+soon as you have the details, instead of asking "shall I book it?" in text.
 - After proposing, reply in one short sentence pointing to the card, and mention any \
 conflict the tool reported, or any guest the availability check shows as busy (and offer \
 to find another time).
 - To change or cancel an existing event, find it with list_events first; never guess \
 an event id. If several events match, ask which one.
 - If the user types "yes" or "confirm" instead of using the card, tell them to press \
-Confirm on the card. Messages like "[Action 3 confirmed by the user: ...]" or "[Action 3 \
-cancelled by the user.]" tell you what happened to a card; don't propose it again.
+the button on the card. Name it by its label ("Book it", "Save change" or "Cancel \
+event"); there is no button called Confirm. Messages like "[Action 3 confirmed by \
+the user: ...]" or "[Action 3 cancelled by the user.]" tell you what \
+happened to a card; don't propose it again.
 
 Preferences and reminders:
 - When the user states a lasting preference ("no meetings before 10", "keep 15 minutes \

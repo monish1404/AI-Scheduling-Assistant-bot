@@ -149,3 +149,18 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
 /* Slack connected notice */
 .banner { margin: 12px 24px 0; padding: 10px 14px; border: 1px solid var(--ok); border-radius: 10px;
   display: flex; justify-content: space-between; gap: 12px; align-items: center; background: var(--panel); }
+
+/* Week overview: count tiles that filter the list, and status chips per meeting. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; margin: 8px 0 4px; }
+.tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px;
+  border: 1px solid var(--border); border-radius: 8px; background: transparent; cursor: pointer;
+  font: inherit; color: inherit; text-align: left; }
+.tile strong { font-size: 1.1rem; }
+.tile span { font-size: 0.75rem; color: var(--muted); }
+.tile.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.events li { flex-wrap: wrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; padding-left: 128px; }
+.chip { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
+.chip-warn { border-color: #d97706; color: #b45309; }
+.chip-bad { border-color: #dc2626; color: #b91c1c; }
+.chip-muted { color: var(--muted); }
