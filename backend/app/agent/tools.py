@@ -300,8 +300,22 @@ def _event_summary(ev: CalendarEvent) -> dict[str, Any]:
     else:
         out["start"] = ev.start.date_time.isoformat() if ev.start.date_time else None
         out["end"] = ev.end.date_time.isoformat() if ev.end.date_time else None
-    if ev.attendees:
-        out["attendees"] = ev.attendees
+    if not ev.organized_by_me and ev.organizer:
+        # Someone else's invite: say so, or a title like "Meeting with Saiko"
+        # reads as if Saiko booked it with themselves.
+        out["organizer"] = ev.organizer
+        out["you_are"] = "invited guest"
+    me = (ev.my_email or "").lower()
+    guests = [a for a in ev.attendees if a.lower() != me]
+    if guests:
+        out["attendees"] = guests
+        replies = {g: ev.responses[g] for g in guests if g in ev.responses}
+        if replies:
+            out["guest_replies"] = replies
+    if me and me in {k.lower() for k in ev.responses}:
+        mine = next(v for k, v in ev.responses.items() if k.lower() == me)
+        if not ev.organized_by_me:
+            out["your_reply"] = mine
     if ev.location:
         out["location"] = ev.location
     return out
