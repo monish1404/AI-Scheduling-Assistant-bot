@@ -2,7 +2,17 @@
 
 An AI scheduling assistant you talk to in plain English. Ask it to book, move or cancel meetings and set reminders; it understands the request, asks for anything missing, checks your Google Calendar for conflicts, and confirms before it changes anything.
 
-![Chat with a confirmation card showing each guest's availability](docs/demo-chat.png)
+![Asking for a meeting in plain English: the assistant finds a free time, names the meeting and shows a card to book it](docs/demo-chat.png)
+
+## What it does
+
+- **Books, moves and cancels meetings from a chat message**, in the web app or in Slack. It asks for anything it needs, picks a title if you don't give one, and always shows a card so you confirm before your calendar changes.
+- **Checks everyone's calendar**: your conflicts, plus each guest's free/busy where their calendar is shared with you.
+- **Finds times that suit everyone**, inside your working hours and with the gaps you set between meetings.
+- **Keeps an eye on your meetings**: if a guest declines it suggests new times, it tells you who hasn't replied a day before, and it reports invites that someone else moves or cancels.
+- **Reminds you** before meetings and at times you ask for, in the browser and in Slack.
+
+<img src="docs/demo-week.png" alt="Your week: counts of today's meetings, invites to answer, declines and missing replies, with a decline notice suggesting new times" width="412">
 
 Inspired by Siraj Raval's [AI for Scheduling](https://www.youtube.com/watch?v=nvLJq4GnCg4) (a 2017 Slack bot built on API.AI). This version replaces hand-built intents with Claude tool calling and runs as a full-stack web app, with an optional Slack bot.
 
@@ -102,7 +112,7 @@ Say **new** to start a fresh conversation, or **help** for examples. In channels
 - **Preferences.** Each user has working hours, working days, a default meeting length, a buffer to keep free around meetings, and how early to be reminded of events. They can set these under *Preferences* in the header or just tell the assistant ("no meetings before 10"). `find_free_slots` only suggests times inside working hours on working days, with the buffer kept free.
 - **Times that suit several people.** Pass attendees to `find_free_slots` and it asks Google's free/busy API for everyone's calendar at once; a slot must be free for all of them. Google only shares another person's free/busy when their calendar is visible to you (usually the same Google Workspace, or a calendar they shared). Anyone it can't see is listed so the assistant can say so. Confirmation cards also show each guest as free, busy, or "calendar not shared" at the proposed time.
 - **Meeting watch.** The same background pass compares the next two weeks of meetings with what it saw last time and sends a notice (web pop-up and Slack DM) when a guest declines one of your meetings, with up to three times everyone is free; when guests still haven't replied a day before; and when someone else moves or cancels a meeting you're invited to (`app/services/meeting_watch.py`). A meeting is only recorded the first time it's seen, so turning this on doesn't replay old replies.
-- **Your week.** The calendar panel shows counts for today, the next 7 days, invites you haven't answered, declines and meetings still waiting on replies; click one to filter the list. Each meeting carries chips such as "sam declined" or "Invite from bo: reply needed".
+- **Your week.** The calendar panel shows counts for today, the next 7 days, invites you haven't answered, declines and meetings still waiting on replies; click one to filter the list. Each meeting carries chips such as "sam declined" or "Invite from jordan: reply needed".
 - **Reminders.** A background task (`app/services/reminders.py`, started with the app) checks each user's calendar every `REMINDER_SYNC_SECONDS` and keeps one reminder ready for every event starting soon, moving or removing it if the event changes. "Remind me to ..." in chat adds a one-off reminder. The web app checks for due reminders every 30 seconds and shows them as pop-ups, plus desktop notifications if you allow them. If you run several API workers, set `REMINDER_SYNC_SECONDS=0` on all but one.
 
 Replies stream to the browser as Claude writes them (`POST /api/chat/stream`, server-sent events). Requests use adaptive thinking at `medium` effort (`ANTHROPIC_EFFORT`) and the API's server-side refusal fallback.
