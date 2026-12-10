@@ -30,6 +30,8 @@ WINDOW = timedelta(days=14)
 NUDGE_BEFORE = timedelta(hours=24)
 # Look this far ahead (from the meeting's day) for new times after a decline.
 RESCHEDULE_SEARCH = timedelta(days=5)
+# Don't suggest a time sooner than this; nobody can act on a slot that starts in minutes.
+MIN_NOTICE = timedelta(hours=1)
 
 
 def _aware(dt: datetime) -> datetime:
@@ -163,7 +165,7 @@ class MeetingWatcher:
         await self.session.delete(before)
 
     async def _alternatives(self, event: CalendarEvent, guests: list[str]) -> list[str]:
-        start = max(self.now, event.start.date_time - timedelta(days=1))
+        start = max(self.now + MIN_NOTICE, event.start.date_time - timedelta(days=1))
         minutes = int((event.end.date_time - event.start.date_time).total_seconds() // 60)
         tools = CalendarTools(
             self.calendar,

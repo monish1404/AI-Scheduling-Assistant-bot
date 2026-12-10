@@ -104,6 +104,23 @@ async def test_a_decline_is_reported_with_times_everyone_is_free(client):
 
 
 @respx.mock
+async def test_suggested_times_are_at_least_an_hour_away(client):
+    await signed_in(client)
+    soon = NOW + timedelta(minutes=90)  # today 11:30 AM
+    events = setup([meeting("m1", soon, guests={"sam@example.com": "needsAction"})])
+    await run()
+    events.mock(
+        return_value=httpx.Response(
+            200, json={"items": [meeting("m1", soon, guests={"sam@example.com": "declined"})]}
+        )
+    )
+    await run()
+    [text] = await notices(client)
+    assert "Times you're all free: Mon Dec 14, 11:00 AM;" in text
+    assert "10:00 AM;" not in text and "10:30 AM;" not in text
+
+
+@respx.mock
 async def test_missing_replies_get_one_nudge_a_day_ahead(client):
     await signed_in(client)
     tomorrow = NOW + timedelta(hours=20)

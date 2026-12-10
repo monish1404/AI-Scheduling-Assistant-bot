@@ -212,9 +212,16 @@ class SlackBot:
                 try:
                     await self.slack.chat_postMessage(
                         channel=link.slack_user_id,
-                        text=f"Reminder: {reminder.text}",
+                        text=(
+                            reminder.text
+                            if reminder.kind == "notice"
+                            else f"Reminder: {reminder.text}"
+                        ),
                         blocks=fmt.reminder_blocks(
-                            reminder.id, reminder.text, _reminder_detail(reminder, user, now)
+                            reminder.id,
+                            reminder.text,
+                            _reminder_detail(reminder, user, now),
+                            icon=":date:" if reminder.kind == "notice" else ":alarm_clock:",
                         ),
                     )
                 except Exception as exc:  # one bad DM shouldn't stop the rest
