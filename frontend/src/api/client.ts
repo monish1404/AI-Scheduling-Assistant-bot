@@ -131,7 +131,14 @@ export type ActionPreview =
     }
   | ({ kind: 'delete'; event_id: string } & EventSummary)
 
-export type ActionStatus = 'pending' | 'confirmed' | 'cancelled' | 'failed' | 'superseded'
+// pending -> running -> confirmed | failed, or pending -> cancelled | superseded
+export type ActionStatus =
+  | 'pending'
+  | 'running'
+  | 'confirmed'
+  | 'cancelled'
+  | 'failed'
+  | 'superseded'
 
 export interface Action {
   id: number

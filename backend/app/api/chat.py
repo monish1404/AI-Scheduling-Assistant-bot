@@ -168,13 +168,15 @@ async def run_chat(
 
     async def propose(tool: str, args: dict, preview: dict, tool_use_id: str) -> int:
         # A new proposal replaces any card the user hasn't answered yet.
+        # Only cards still pending: one that is being confirmed (running) or already
+        # answered keeps its status. "fetch" updates in-memory objects only for the rows
+        # the UPDATE actually changed.
         await session.execute(
             update(PendingAction)
             .where(PendingAction.conversation_id == conv.id, PendingAction.status == "pending")
             .values(status="superseded", resolved_at=datetime.now(UTC))
+            .execution_options(synchronize_session="fetch")
         )
-        for earlier in proposed:
-            earlier.status = "superseded"
         action = PendingAction(
             conversation_id=conv.id,
             user_id=user.id,
@@ -298,22 +300,50 @@ async def chat_stream(
 # ---- Confirm / cancel ------------------------------------------------------------------
 
 
+async def _claim(
+    session: AsyncSession, action: PendingAction, user_id: int, new_status: str
+) -> bool:
+    """Move the action out of "pending" in one conditional UPDATE and commit it.
+
+    The database lets only one request do this, so two presses (double-click, two tabs,
+    web and Slack) can't both run the calendar change. Returns False if another request
+    got there first; `action` is then refreshed to show its current status.
+    """
+    values: dict[str, Any] = {"status": new_status}
+    if new_status != "running":
+        values["resolved_at"] = datetime.now(UTC)
+    claimed = await session.execute(
+        update(PendingAction)
+        .where(
+            PendingAction.id == action.id,
+            PendingAction.user_id == user_id,
+            PendingAction.status == "pending",
+        )
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    await session.refresh(action)
+    return claimed.rowcount == 1
+
+
 async def resolve_action(
     session: AsyncSession, user: Any, calendar: Any, action_id: int, confirm: bool
 ) -> ActionResultOut:
     """Confirm (carry out) or cancel a proposed change. Shared by the web app and Slack.
 
-    Raises ChatError 404 if it isn't the user's, 409 if it was already answered.
+    Raises ChatError 404 if it isn't the user's, 409 if it was already answered or another
+    request is carrying it out.
     """
     action = await session.get(PendingAction, action_id)
     if action is None or action.user_id != user.id:
         raise ChatError(404, "Action not found")
-    if action.status != "pending":
-        raise ChatError(409, f"This action is already {action.status}")
     conv = await _own_conversation(session, user.id, action.conversation_id)
 
+    if not await _claim(session, action, user.id, "running" if confirm else "cancelled"):
+        raise ChatError(409, f"This action is already {action.status}")
+
     if not confirm:
-        action.status, action.resolved_at = "cancelled", datetime.now(UTC)
         await _append_turn(session, conv, "user", f"[Action {action.id} cancelled by the user.]")
         await session.commit()
         return ActionResultOut(
@@ -322,23 +352,51 @@ async def resolve_action(
             calendar_changed=False,
         )
 
+    # The action is now "running" and committed: no other request can start it. From here
+    # it ends as confirmed or failed, never pending again, because a Google call that
+    # raised unexpectedly may still have changed the calendar.
     tools = CalendarTools(calendar, user.timezone, own_email=user.email)
     try:
         outcome = await tools.execute(action.tool, action.input)
     except ToolError as exc:
-        action.status, action.result = "failed", {"error": str(exc)}
+        status, result = "failed", {"error": str(exc)}
         message = f"Couldn't do that: {exc}"
-        await _append_turn(
-            session, conv, "user", f"[Action {action.id} confirmed but failed: {exc}]"
+        note = f"[Action {action.id} confirmed but failed: {exc}]"
+    except Exception:
+        log.exception("Action %s raised unexpectedly while running", action.id)
+        status, result = "failed", {"error": "unexpected error", "uncertain": True}
+        message = (
+            "Something went wrong, and I can't tell whether your calendar changed. "
+            "Check your calendar before trying again."
+        )
+        note = (
+            f"[Action {action.id} confirmed but hit an unexpected error; "
+            "it may or may not have happened.]"
         )
     else:
-        action.status, action.result = "confirmed", outcome
+        status, result = "confirmed", outcome
         message = _describe(action.tool, action.preview)
-        await _append_turn(
-            session, conv, "user", f"[Action {action.id} confirmed by the user: {message}]"
+        note = f"[Action {action.id} confirmed by the user: {message}]"
+
+    try:
+        action.status, action.result = status, result
+        action.resolved_at = datetime.now(UTC)
+        await _append_turn(session, conv, "user", note)
+        await session.commit()
+    except Exception:
+        # The session may be unusable (e.g. the database dropped). Record the outcome in a
+        # fresh transaction, still only from "running", so the card doesn't stay stuck.
+        log.exception("Couldn't save the outcome of action %s", action.id)
+        await session.rollback()
+        await session.execute(
+            update(PendingAction)
+            .where(PendingAction.id == action.id, PendingAction.status == "running")
+            .values(status=status, result=result, resolved_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False)
         )
-    action.resolved_at = datetime.now(UTC)
-    await session.commit()
+        await session.commit()
+        await session.refresh(action)
+
     return ActionResultOut(
         action=to_action_out(action),
         message=message,

@@ -52,6 +52,7 @@ const STATUS_TEXT = {
   cancelled: 'Cancelled, nothing changed',
   failed: 'Failed',
   superseded: 'Replaced by a newer draft',
+  running: 'Working on it…',
   pending: '',
 }
 

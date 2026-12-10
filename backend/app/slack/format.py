@@ -16,6 +16,7 @@ STATUS = {
     "cancelled": "Cancelled, nothing changed",
     "failed": ":x: Failed",
     "superseded": "Replaced by a newer draft",
+    "running": ":hourglass_flowing_sand: Working on it",
 }
 
 
